@@ -11,7 +11,14 @@ import (
 )
 
 var StartTime = time.Now().Unix() // unit: second
-var Version = "v0.0.0"            // this hard coding will be replaced automatically when building, no need to manually change
+
+// DefaultVersion is the placeholder version used when no version was injected
+// at build time. The frontend treats it as "unknown".
+const DefaultVersion = "v0.0.0"
+
+// Version is normally injected at link time, e.g.
+// -ldflags "-X 'github.com/QuantumNous/new-api/common.Version=v1.0.0'".
+var Version = DefaultVersion // this hard coding will be replaced automatically when building, no need to manually change
 var SystemName = "New API"
 var Footer = ""
 var Logo = ""
@@ -19,7 +26,10 @@ var TopUpLink = ""
 
 // var ChatLink = ""
 // var ChatLink2 = ""
-var QuotaPerUnit = 500 * 1000.0 // $0.002 / 1K tokens
+// QuotaPerUnit is the number of quota units that equal one base-currency unit.
+// The USD price book is converted into base-currency quota at settlement.
+var QuotaPerUnit = 500 * 1000.0
+
 // 保留旧变量以兼容历史逻辑，实际展示由 general_setting.quota_display_type 控制
 var DisplayInCurrencyEnabled = true
 var DisplayTokenStatEnabled = true

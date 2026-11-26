@@ -88,6 +88,10 @@ const (
 	// quota error
 	ErrorCodeInsufficientUserQuota      ErrorCode = "insufficient_user_quota"
 	ErrorCodePreConsumeTokenQuotaFailed ErrorCode = "pre_consume_token_quota_failed"
+
+	// enterprise credit error
+	ErrorCodeEnterpriseSuspended            ErrorCode = "enterprise_suspended"
+	ErrorCodeEnterpriseRequestQuotaExceeded ErrorCode = "enterprise_request_quota_exceeded"
 )
 
 type NewAPIError struct {

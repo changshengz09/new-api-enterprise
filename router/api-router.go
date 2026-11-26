@@ -204,6 +204,46 @@ func SetApiRouter(router *gin.Engine) {
 			subscriptionAdminRoute.DELETE("/user_subscriptions/:id", controller.AdminDeleteUserSubscription)
 		}
 
+		// 企业后付（授信月结）——管理端
+		enterpriseRoute := apiRouter.Group("/enterprises")
+		enterpriseRoute.Use(middleware.AdminAuth())
+		{
+			enterpriseRoute.GET("/owner-candidates", controller.GetEnterpriseOwnerCandidates)
+			enterpriseRoute.GET("/options", controller.GetEnterpriseOptions)
+			enterpriseRoute.GET("", controller.GetEnterprises)
+			enterpriseRoute.POST("", controller.CreateEnterprise)
+			enterpriseRoute.GET("/:id", controller.GetEnterprise)
+			enterpriseRoute.PUT("/:id", controller.UpdateEnterprise)
+			enterpriseRoute.POST("/:id/credit", controller.UpdateEnterpriseCredit)
+			enterpriseRoute.POST("/:id/mode", controller.UpdateEnterpriseMode)
+			enterpriseRoute.POST("/:id/status", controller.UpdateEnterpriseStatus)
+			enterpriseRoute.GET("/:id/usage", controller.GetEnterpriseUsage)
+			enterpriseRoute.GET("/:id/reconcile", controller.GetEnterpriseReconcile)
+			enterpriseRoute.POST("/:id/repair", controller.RepairEnterpriseCredit)
+		}
+		enterpriseBillRoute := apiRouter.Group("/enterprise-bills")
+		enterpriseBillRoute.Use(middleware.AdminAuth())
+		{
+			enterpriseBillRoute.GET("", controller.ListEnterpriseBills)
+			enterpriseBillRoute.POST("", controller.CreateEnterpriseBillDraft)
+			enterpriseBillRoute.GET("/:id", controller.GetEnterpriseBill)
+			enterpriseBillRoute.POST("/:id/issue", controller.IssueEnterpriseBill)
+			enterpriseBillRoute.POST("/:id/void", controller.VoidEnterpriseBill)
+			enterpriseBillRoute.DELETE("/:id", controller.DeleteEnterpriseBill)
+			enterpriseBillRoute.POST("/:id/payments", controller.RegisterEnterpriseBillPayment)
+			enterpriseBillRoute.GET("/:id/export", controller.ExportEnterpriseBill)
+		}
+		// 企业自助：服务端强制归属，只允许绑定企业的主账号访问。
+		enterpriseSelfRoute := apiRouter.Group("/enterprise")
+		enterpriseSelfRoute.Use(middleware.UserAuth())
+		{
+			enterpriseSelfRoute.GET("/self", controller.GetEnterpriseSelf)
+			enterpriseSelfRoute.GET("/usage", controller.GetEnterpriseSelfUsage)
+			enterpriseSelfRoute.GET("/bills", controller.ListEnterpriseSelfBills)
+			enterpriseSelfRoute.GET("/bills/:id", controller.GetEnterpriseSelfBill)
+			enterpriseSelfRoute.GET("/bills/:id/export", controller.ExportEnterpriseSelfBill)
+		}
+
 		// Subscription payment callbacks (no auth)
 		apiRouter.POST("/subscription/epay/notify", anonymousRequestBodyLimit, controller.SubscriptionEpayNotify)
 		apiRouter.GET("/subscription/epay/notify", controller.SubscriptionEpayNotify)

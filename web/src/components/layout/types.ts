@@ -34,6 +34,11 @@ type BaseNavItem = {
    * `useSidebarView`). Route-level guards still enforce access independently.
    */
   requiredRole?: number
+  /**
+   * Hide this item from administrators (role >= `ROLE.ADMIN`) in the sidebar.
+   * Only affects menu visibility; route access is intentionally unchanged.
+   */
+  hiddenForAdmin?: boolean
 }
 
 /**

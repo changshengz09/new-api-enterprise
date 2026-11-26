@@ -81,16 +81,20 @@ func shouldChargeViolationFee(err *types.NewAPIError) bool {
 	return HasCSAMViolationMarker(err)
 }
 
-func calcViolationFeeQuota(amount, groupRatio float64) int {
+func calcViolationFeeQuota(amount, groupRatio, usdToBaseRate float64) int {
 	if amount <= 0 {
 		return 0
 	}
 	if groupRatio <= 0 {
 		return 0
 	}
+	if usdToBaseRate <= 0 {
+		return 0
+	}
 	quota := common.QuotaFromDecimal(decimal.NewFromFloat(amount).
 		Mul(decimal.NewFromFloat(common.QuotaPerUnit)).
 		Mul(decimal.NewFromFloat(groupRatio)).
+		Mul(decimal.NewFromFloat(usdToBaseRate)).
 		Round(0))
 	if quota <= 0 {
 		return 0
@@ -117,12 +121,20 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 	}
 
 	groupRatio := relayInfo.PriceData.GroupRatioInfo.GroupRatio
-	feeQuota := calcViolationFeeQuota(settings.ViolationDeductionAmount, groupRatio)
+	feeQuota := calcViolationFeeQuota(settings.ViolationDeductionAmount, groupRatio, relayInfo.PriceData.GetUsdToBaseRate())
 	if feeQuota <= 0 {
 		return false
 	}
 
-	if err := PostConsumeQuota(relayInfo, feeQuota, 0, true); err != nil {
+	// 违规费是独立收费事件，必须用独立业务键，不能与同一请求的结算键冲突。
+	runtime, runtimeErr := ResolvePostpaidEnterprise(relayInfo.UserId)
+	if runtimeErr == nil && runtime != nil {
+		handled, err := AdjustEnterpriseCreditForRelay(relayInfo, feeQuota, model.EnterpriseAdjustReasonViolation, "violation:"+relayInfo.RequestId)
+		if err != nil || !handled {
+			logger.LogError(ctx, common.LogText("failed to charge violation fee to enterprise credit: %v", err))
+			return false
+		}
+	} else if err := PostConsumeQuota(relayInfo, feeQuota, 0, true); err != nil {
 		logger.LogError(ctx, common.LogText("failed to charge violation fee: %s", err.Error()))
 		return false
 	}

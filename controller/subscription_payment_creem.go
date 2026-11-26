@@ -23,6 +23,13 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 	if !requirePaymentCompliance(c) {
 		return
 	}
+	if rejectPostpaidPrepaidPurchase(c) {
+		return
+	}
+	if err := usdBaseCurrencyError("Creem"); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 
 	var req SubscriptionCreemPayRequest
 
@@ -101,15 +108,9 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 	}
 
 	// Reuse Creem checkout generator by building a lightweight product reference.
-	currency := "USD"
-	switch operation_setting.GetGeneralSetting().QuotaDisplayType {
-	case operation_setting.QuotaDisplayTypeCNY:
-		currency = "CNY"
-	case operation_setting.QuotaDisplayTypeUSD:
-		currency = "USD"
-	default:
-		currency = "USD"
-	}
+	// Creem settles in the product currency, which follows the deployment's base
+	// currency (and CNY deployments are rejected above).
+	currency := operation_setting.GetBaseCurrency()
 	product := &CreemProduct{
 		ProductId: plan.CreemProductId,
 		Name:      plan.Title,

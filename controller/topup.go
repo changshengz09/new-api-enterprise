@@ -174,7 +174,7 @@ func epayCallbackPartnerMatches(client *epay.Client, params map[string]string) b
 func getPayMoney(amount int64, group string) float64 {
 	dAmount := decimal.NewFromInt(amount)
 	// 充值金额以“展示类型”为准：
-	// - USD/CNY: 前端传 amount 为金额单位；TOKENS: 前端传 tokens，需要换成 USD 金额
+	// - USD/CNY: 前端传 amount 为基准币金额；TOKENS: 前端传 tokens，需要换成基准币金额
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
 		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 		dAmount = dAmount.Div(dQuotaPerUnit)
@@ -199,6 +199,35 @@ func getPayMoney(amount int64, group string) float64 {
 	payMoney := dAmount.Mul(dPrice).Mul(dTopupGroupRatio).Mul(dDiscount)
 
 	return payMoney.InexactFloat64()
+}
+
+// epayChargeMoney converts the base-currency quote into the CNY amount Epay
+// actually collects. A CNY deployment charges the quote 1:1; a USD deployment
+// converts it at the configured USD exchange rate.
+func epayChargeMoney(basePay float64) float64 {
+	if basePay <= 0 {
+		return 0
+	}
+	if operation_setting.IsCNYBase() {
+		return basePay
+	}
+	// Epay always collects CNY. On a USD-ledger deployment the base quote is
+	// USD, so convert it with the CNY-per-USD rate (not USD->USD, which is 1).
+	rate := operation_setting.USDExchangeRate
+	if rate <= 0 {
+		return 0
+	}
+	return decimal.NewFromFloat(basePay).Mul(decimal.NewFromFloat(rate)).InexactFloat64()
+}
+
+// usdBaseCurrencyError reports a USD-only channel that cannot follow a CNY
+// base currency. Its price object is fixed in USD upstream, so charging the
+// CNY quote would silently misprice the trade.
+func usdBaseCurrencyError(channel string) error {
+	if !operation_setting.IsCNYBase() {
+		return nil
+	}
+	return common.NewMessage("{{channel}} settles in USD, which conflicts with the CNY base currency.", map[string]any{"channel": channel})
 }
 
 func getMinTopup() int64 {
@@ -304,6 +333,9 @@ func rejectInvalidTopUpQuota(c *gin.Context, userId int, amount int64) bool {
 }
 
 func RequestEpay(c *gin.Context) {
+	if rejectPostpaidPrepaidPurchase(c) {
+		return
+	}
 	var req EpayRequest
 	err := c.ShouldBindJSON(&req)
 	if err != nil {
@@ -324,7 +356,7 @@ func RequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to get the user group"))
 		return
 	}
-	payMoney := getPayMoney(req.Amount, group)
+	payMoney := epayChargeMoney(getPayMoney(req.Amount, group))
 	if payMoney < 0.01 {
 		paymentError(c, common.NewMessage("Payment amount is too low"))
 		return
@@ -547,7 +579,7 @@ func RequestAmount(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to get the user group"))
 		return
 	}
-	payMoney := getPayMoney(req.Amount, group)
+	payMoney := epayChargeMoney(getPayMoney(req.Amount, group))
 	if payMoney <= 0.01 {
 		paymentError(c, common.NewMessage("Payment amount is too low"))
 		return

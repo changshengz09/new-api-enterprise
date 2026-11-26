@@ -56,8 +56,10 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { getPaymentErrorTranslation } from '@/features/wallet/lib/payment'
+import { getCurrencyDisplay } from '@/lib/currency'
 import { handleServerError } from '@/lib/handle-server-error'
 import { cn } from '@/lib/utils'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { confirmPaymentCompliance } from '../api'
 import {
@@ -238,6 +240,10 @@ export function PaymentSettingsSection({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const updateOption = useUpdateOption()
+  // 订阅基准币变化，切换「货币与展示」后本页标签与提示立即重渲染。
+  useSystemConfigStore((state) => state.config.currency)
+  // 本页所有金额（单价、最低充值、预设）都按基准币录入。
+  const baseCurrency = getCurrencyDisplay().config.baseCurrency
   const initialFormValues = React.useMemo<PaymentFormValues>(
     () => ({
       ...defaultValues,
@@ -457,7 +463,7 @@ export function PaymentSettingsSection({
       WaffoEnabled: values.WaffoEnabled,
       WaffoSandbox: values.WaffoSandbox,
       WaffoMerchantId: values.WaffoMerchantId.trim(),
-      WaffoCurrency: values.WaffoCurrency.trim() || 'USD',
+      WaffoCurrency: values.WaffoCurrency.trim() || baseCurrency,
       WaffoUnitPrice: values.WaffoUnitPrice,
       WaffoMinTopUp: values.WaffoMinTopUp,
       WaffoNotifyUrl: values.WaffoNotifyUrl.trim(),
@@ -505,7 +511,7 @@ export function PaymentSettingsSection({
       WaffoEnabled: initialRef.current.WaffoEnabled,
       WaffoSandbox: initialRef.current.WaffoSandbox,
       WaffoMerchantId: initialRef.current.WaffoMerchantId.trim(),
-      WaffoCurrency: initialRef.current.WaffoCurrency.trim() || 'USD',
+      WaffoCurrency: initialRef.current.WaffoCurrency.trim() || baseCurrency,
       WaffoUnitPrice: initialRef.current.WaffoUnitPrice,
       WaffoMinTopUp: initialRef.current.WaffoMinTopUp,
       WaffoNotifyUrl: initialRef.current.WaffoNotifyUrl.trim(),
@@ -923,6 +929,18 @@ export function PaymentSettingsSection({
             isSaving={updateOption.isPending || isSubmitting}
             saveLabel='Save all settings'
           />
+          <Alert>
+            <AlertTitle>
+              {t('Amounts on this page are in {{currency}}', {
+                currency: baseCurrency,
+              })}
+            </AlertTitle>
+            <AlertDescription>
+              {t(
+                'Unit prices, minimum amounts and recharge presets are entered in the base currency. Epay settles in CNY, Waffo must use the base currency, and Stripe, Creem and Waffo Pancake are unavailable on a CNY deployment.'
+              )}
+            </AlertDescription>
+          </Alert>
           <Tabs defaultValue='general' className='min-w-0'>
             <div className='overflow-x-auto pb-1'>
               <TabsList className='grid min-w-[44rem] grid-cols-6'>
@@ -953,7 +971,9 @@ export function PaymentSettingsSection({
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>
-                          {t('Price (local currency / USD)')}
+                          {t('Price per {{currency}} of credit', {
+                            currency: baseCurrency,
+                          })}
                         </FormLabel>
                         <FormControl>
                           <Input
@@ -965,7 +985,7 @@ export function PaymentSettingsSection({
                         </FormControl>
                         <FormDescription>
                           {t(
-                            'How much to charge for each US dollar of balance (Epay)'
+                            'How much to charge for each unit of base-currency balance (Epay)'
                           )}
                         </FormDescription>
                         <FormMessage />
@@ -978,7 +998,11 @@ export function PaymentSettingsSection({
                     name='MinTopUp'
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>{t('Minimum top-up (USD)')}</FormLabel>
+                        <FormLabel>
+                          {t('Minimum top-up ({{currency}})', {
+                            currency: baseCurrency,
+                          })}
+                        </FormLabel>
                         <FormControl>
                           <Input
                             type='number'
@@ -988,7 +1012,9 @@ export function PaymentSettingsSection({
                           />
                         </FormControl>
                         <FormDescription>
-                          {t('Smallest USD amount users can recharge (Epay)')}
+                          {t(
+                            'Smallest base-currency amount users can recharge (Epay)'
+                          )}
                         </FormDescription>
                         <FormMessage />
                       </FormItem>
@@ -1390,6 +1416,18 @@ export function PaymentSettingsSection({
 
             <TabsContent value='stripe' className={paymentTabContentClassName}>
               <div className='space-y-4'>
+                {baseCurrency === 'CNY' && (
+                  <Alert variant='destructive'>
+                    <AlertTitle>
+                      {t('Stripe is unavailable on a CNY deployment')}
+                    </AlertTitle>
+                    <AlertDescription>
+                      {t(
+                        'Stripe settles in the currency of its price object, which is fixed in USD. Switch the base currency to USD or use another channel.'
+                      )}
+                    </AlertDescription>
+                  </Alert>
+                )}
                 <div>
                   <h3 className='text-lg font-medium'>{t('Stripe Gateway')}</h3>
                   <p className='text-muted-foreground text-sm'>
@@ -1516,7 +1554,9 @@ export function PaymentSettingsSection({
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>
-                          {t('Unit price (local currency / USD)')}
+                          {t('Unit price ({{currency}} per credit)', {
+                            currency: baseCurrency,
+                          })}
                         </FormLabel>
                         <FormControl>
                           <Input
@@ -1527,7 +1567,9 @@ export function PaymentSettingsSection({
                           />
                         </FormControl>
                         <FormDescription>
-                          {t('e.g., 8 means 8 local currency per USD')}
+                          {t(
+                            'Preview price per unit of base-currency credit; the actual Stripe charge follows the configured price object'
+                          )}
                         </FormDescription>
                         <FormMessage />
                       </FormItem>
@@ -1539,7 +1581,11 @@ export function PaymentSettingsSection({
                     name='StripeMinTopUp'
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>{t('Minimum top-up (USD)')}</FormLabel>
+                        <FormLabel>
+                          {t('Minimum top-up ({{currency}})', {
+                            currency: baseCurrency,
+                          })}
+                        </FormLabel>
                         <FormControl>
                           <Input
                             type='number'
@@ -1549,7 +1595,7 @@ export function PaymentSettingsSection({
                           />
                         </FormControl>
                         <FormDescription>
-                          {t('Minimum recharge amount in USD')}
+                          {t('Minimum recharge amount in the base currency')}
                         </FormDescription>
                         <FormMessage />
                       </FormItem>
@@ -1582,6 +1628,18 @@ export function PaymentSettingsSection({
 
             <TabsContent value='creem' className={paymentTabContentClassName}>
               <div className='space-y-4'>
+                {baseCurrency === 'CNY' && (
+                  <Alert variant='destructive'>
+                    <AlertTitle>
+                      {t('Creem is unavailable on a CNY deployment')}
+                    </AlertTitle>
+                    <AlertDescription>
+                      {t(
+                        'Creem products are priced in USD or EUR. Switch the base currency to USD or use another channel.'
+                      )}
+                    </AlertDescription>
+                  </Alert>
+                )}
                 <div>
                   <h3 className='text-lg font-medium'>{t('Creem Gateway')}</h3>
                   <p className='text-muted-foreground text-sm'>
@@ -1743,6 +1801,18 @@ export function PaymentSettingsSection({
               value='waffo-pancake'
               className={paymentTabContentClassName}
             >
+              {baseCurrency === 'CNY' && (
+                <Alert variant='destructive' className='mb-4'>
+                  <AlertTitle>
+                    {t('Waffo Pancake is unavailable on a CNY deployment')}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {t(
+                      'Waffo Pancake checkout is fixed in USD. Switch the base currency to USD or use another channel.'
+                    )}
+                  </AlertDescription>
+                </Alert>
+              )}
               <WaffoPancakeSettingsSection
                 defaultValues={waffoPancakeDefaultValues}
                 values={waffoPancakeValues}

@@ -17,9 +17,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { StatusBadgeProps } from '@/components/status-badge'
+import { getCurrencyDisplay } from '@/lib/currency'
 import { formatTimestampToDate } from '@/lib/format'
 
 import type { TopupStatus } from '../types'
+
+/** Currency a payment channel actually settles in. */
+export function getPaymentCurrency(method: string | undefined): string {
+  switch (method) {
+    case 'stripe':
+    case 'creem':
+    case 'waffo_pancake':
+      return 'USD'
+    case 'waffo':
+      return getCurrencyDisplay().config.baseCurrency
+    case 'balance':
+      return getCurrencyDisplay().config.baseCurrency
+    default:
+      // Epay family settles in CNY.
+      return 'CNY'
+  }
+}
 
 // ============================================================================
 // Billing Utility Functions

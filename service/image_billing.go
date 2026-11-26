@@ -39,7 +39,11 @@ func PrepareImageBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 		if runErr != nil {
 			return types.NewErrorWithStatusCode(runErr, types.ErrorCodeModelPriceError, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
-		beforeGroup := cost / 1_000_000 * snap.QuotaPerUnit
+		usdToBaseRate := snap.UsdToBaseRate
+		if usdToBaseRate <= 0 {
+			usdToBaseRate = 1
+		}
+		beforeGroup := cost / 1_000_000 * snap.QuotaPerUnit * usdToBaseRate
 		if trace.BillingUnit != billingexpr.BillingUnitRequest && snap.PreConsumeMultiplier != 0 {
 			beforeGroup *= snap.PreConsumeMultiplier
 		}
@@ -63,7 +67,7 @@ func PrepareImageBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 		info.PriceData.AddOtherRatio("n", float64(quantity))
 		base := info.ImageQuotaBeforeGroup
 		if info.PriceData.UsePrice {
-			base = info.PriceData.ModelPrice * common.QuotaPerUnit
+			base = info.PriceData.ModelPrice * info.PriceData.GetUsdToBaseRate() * common.QuotaPerUnit
 		}
 		quota, err = common.QuotaFromFloatStrict(info.PriceData.ApplyOtherRatiosToFloat(base * info.PriceData.GroupRatioInfo.GroupRatio))
 	}

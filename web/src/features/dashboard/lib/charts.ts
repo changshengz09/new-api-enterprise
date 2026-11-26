@@ -53,10 +53,12 @@ export function getDashboardChartColors(domainLength: number): string[] {
 function renderQuotaCompat(rawQuota: number, digits = 4): string {
   const { config, meta } = getCurrencyDisplay()
   if (meta.kind === 'tokens') return rawQuota.toLocaleString()
-  const usd = rawQuota / config.quotaPerUnit
+  const baseAmount = rawQuota / config.quotaPerUnit
   const rate = 'exchangeRate' in meta ? meta.exchangeRate : 1
   const symbol = 'symbol' in meta ? meta.symbol : '$'
-  const value = usd * rate
+  // A CNY ledger's quota / QuotaPerUnit is already CNY; only a USD ledger
+  // needs the display rate.
+  const value = config.baseCurrency === 'CNY' ? baseAmount : baseAmount * rate
   const fixed = value.toFixed(digits)
   if (Number.parseFloat(fixed) === 0 && rawQuota > 0 && value > 0) {
     return symbol + Math.pow(10, -digits).toFixed(digits)

@@ -30,6 +30,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
+import { getCurrencyDisplay } from '@/lib/currency'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { SettingsSwitchField } from '../components/settings-form-layout'
 
@@ -77,6 +79,8 @@ export function WaffoSettingsSection({
   onPayMethodsChange,
 }: Props) {
   const { t } = useTranslation()
+  useSystemConfigStore((state) => state.config.currency)
+  const baseCurrency = getCurrencyDisplay().config.baseCurrency
   const iconFileInputRef = useRef<HTMLInputElement | null>(null)
   const [methodDialogOpen, setMethodDialogOpen] = useState(false)
   const [editingIdx, setEditingIdx] = useState(-1)
@@ -260,11 +264,17 @@ export function WaffoSettingsSection({
 
         <div className='grid grid-cols-3 gap-4'>
           <div className='grid gap-1.5'>
-            <Label>{t('Currency')}</Label>
+            <Label>
+              {t('Currency (must match {{currency}})', {
+                currency: baseCurrency,
+              })}
+            </Label>
             <Input value={values.WaffoCurrency} disabled />
           </div>
           <div className='grid gap-1.5'>
-            <Label>{t('Unit price (USD)')}</Label>
+            <Label>
+              {t('Unit price ({{currency}})', { currency: baseCurrency })}
+            </Label>
             <Input
               type='number'
               step={0.1}
@@ -293,6 +303,15 @@ export function WaffoSettingsSection({
             />
           </div>
         </div>
+        {values.WaffoCurrency.trim().toUpperCase() !== baseCurrency && (
+          <Alert variant='destructive'>
+            <AlertDescription>
+              {t(
+                'Waffo currency must match the base currency; orders will be rejected until they match.'
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
 
         <div className='grid grid-cols-2 gap-4'>
           <div className='grid gap-1.5'>

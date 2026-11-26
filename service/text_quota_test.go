@@ -310,6 +310,43 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 	}
 }
 
+func TestCalculateTextQuotaSummaryScalesUsdPriceBookToBaseQuota(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	previousQuotaPerUnit := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = previousQuotaPerUnit })
+
+	usage := &dto.Usage{PromptTokens: 1000, TotalTokens: 1000}
+	ratioInfo := &relaycommon.RelayInfo{
+		RelayFormat:     types.RelayFormatOpenAI,
+		OriginModelName: "base-currency-ratio",
+		PriceData: hosttypes.PriceData{
+			ModelRatio:      1,
+			CompletionRatio: 1,
+			GroupRatioInfo:  hosttypes.GroupRatioInfo{GroupRatio: 1},
+			UsdToBaseRate:   7,
+		},
+		StartTime: time.Now(),
+	}
+	ratioSummary := calculateTextQuotaSummary(ctx, ratioInfo, usage)
+	require.Equal(t, 7000, ratioSummary.Quota, "1000 tokens x ratio 1 x USD->CNY 7")
+
+	fixedInfo := &relaycommon.RelayInfo{
+		RelayFormat:     types.RelayFormatOpenAI,
+		OriginModelName: "base-currency-fixed",
+		PriceData: hosttypes.PriceData{
+			UsePrice:       true,
+			ModelPrice:     2,
+			GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1},
+			UsdToBaseRate:  7,
+		},
+		StartTime: time.Now(),
+	}
+	fixedSummary := calculateTextQuotaSummary(ctx, fixedInfo, usage)
+	require.Equal(t, 7_000_000, fixedSummary.Quota, "2 USD x 7 CNY/USD x 500k quota/CNY")
+}
+
 func TestCalculateTextQuotaSummaryUnifiedForClaudeSemantic(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()

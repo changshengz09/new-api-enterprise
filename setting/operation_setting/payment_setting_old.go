@@ -13,8 +13,17 @@ var PayAddress = ""
 var CustomCallbackAddress = ""
 var EpayId = ""
 var EpayKey = ""
-var Price = 7.3
+
+// Price 是每 1 基准货币额度在充值页的售价（基准货币）。基准币与售价币种
+// 一致时保持 1；Epay 以人民币结算，美元基准下下单时再按 USDExchangeRate
+// 换算成人民币实收。
+var Price = 1.0
+
+// MinTopUp 是最低充值额度（基准货币）。
 var MinTopUp = 1
+
+// USDExchangeRate 是 1 美元折算的基准货币数（1 USD = X CNY）。它把美元
+// 价目表（模型倍率/固定价/计费表达式）折算成基准币额度，也用于展示换算。
 var USDExchangeRate = 7.3
 
 var PayMethods = []map[string]string{

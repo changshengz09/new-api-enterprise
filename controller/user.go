@@ -1135,6 +1135,10 @@ func ManageUser(c *gin.Context) {
 		if authorization == nil {
 			return
 		}
+		if err := service.EnsureEnterpriseAllowsUserDeletion(user.Id); err != nil {
+			common.ApiError(c, err)
+			return
+		}
 		revokedAccessTokens, err := user.Delete()
 		if err != nil {
 			common.ApiError(c, err)
@@ -1215,6 +1219,12 @@ func ManageUser(c *gin.Context) {
 			return
 		}
 	}
+	if req.Action == "disable" {
+		// 主账号被封禁时自动挂起企业，避免继续产生授信欠费。
+		if err := service.SuspendEnterpriseForDisabledUser(user.Id); err != nil {
+			common.SysLog(common.LogText("failed to suspend enterprise for disabled user %d: %s", user.Id, err.Error()))
+		}
+	}
 	// Update/UpdateWithTx has already published the new user hash and revoked
 	// browser sessions exactly once. Only PAT/relay token caches still need an
 	// explicit invalidation; deleting the user hash here would discard the
@@ -1288,6 +1298,9 @@ func getTopUpLock(userID int) *topUpTryLock {
 func TopUp(c *gin.Context) {
 	if !operation_setting.IsPaymentComplianceConfirmed() {
 		common.ApiErrorT(c, "Payment, redemption, subscription, and invitation reward features are disabled. The administrator must confirm compliance terms before enabling them.")
+		return
+	}
+	if rejectPostpaidPrepaidPurchase(c) {
 		return
 	}
 

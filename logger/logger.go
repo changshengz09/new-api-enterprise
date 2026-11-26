@@ -121,17 +121,22 @@ func logHelper(ctx context.Context, level string, msg string) {
 	}
 }
 
-// LogQuota formats a quota for a server log line.
-func LogQuota(quota int) string {
-	// 新逻辑：根据额度展示类型输出
-	q := float64(quota)
+// displayQuotaValue converts base-currency quota into the configured display
+// unit. tokens reports the TOKENS mode, where the raw quota is shown.
+func displayQuotaValue(quota int) (symbol string, value float64, tokens bool) {
+	baseAmount := 0.0
+	if common.QuotaPerUnit > 0 {
+		baseAmount = float64(quota) / common.QuotaPerUnit
+	}
 	switch operation_setting.GetQuotaDisplayType() {
 	case operation_setting.QuotaDisplayTypeCNY:
-		usd := q / common.QuotaPerUnit
-		cny := usd * operation_setting.USDExchangeRate
-		return common.LogText("¥%.6f quota", cny)
+		// CNY display on a USD ledger needs the exchange rate; on a CNY ledger
+		// quota / QuotaPerUnit is already CNY.
+		if !operation_setting.IsCNYBase() {
+			baseAmount *= operation_setting.USDExchangeRate
+		}
+		return "¥", baseAmount, false
 	case operation_setting.QuotaDisplayTypeCustom:
-		usd := q / common.QuotaPerUnit
 		rate := operation_setting.GetGeneralSetting().CustomCurrencyExchangeRate
 		symbol := operation_setting.GetGeneralSetting().CustomCurrencySymbol
 		if symbol == "" {
@@ -140,39 +145,36 @@ func LogQuota(quota int) string {
 		if rate <= 0 {
 			rate = 1
 		}
-		v := usd * rate
-		return common.LogText("%s%.6f quota", symbol, v)
+		return symbol, baseAmount * rate, false
 	case operation_setting.QuotaDisplayTypeTokens:
-		return common.LogText("%d quota points", quota)
+		return "", float64(quota), true
 	default: // USD
-		return common.LogText("＄%.6f quota", q/common.QuotaPerUnit)
+		if operation_setting.IsCNYBase() {
+			rate := operation_setting.GetBaseToUsdRate()
+			if rate <= 0 {
+				rate = 1
+			}
+			baseAmount *= rate
+		}
+		return "＄", baseAmount, false
 	}
 }
 
-func FormatQuota(quota int) string {
-	q := float64(quota)
-	switch operation_setting.GetQuotaDisplayType() {
-	case operation_setting.QuotaDisplayTypeCNY:
-		usd := q / common.QuotaPerUnit
-		cny := usd * operation_setting.USDExchangeRate
-		return fmt.Sprintf("¥%.6f", cny)
-	case operation_setting.QuotaDisplayTypeCustom:
-		usd := q / common.QuotaPerUnit
-		rate := operation_setting.GetGeneralSetting().CustomCurrencyExchangeRate
-		symbol := operation_setting.GetGeneralSetting().CustomCurrencySymbol
-		if symbol == "" {
-			symbol = "¤"
-		}
-		if rate <= 0 {
-			rate = 1
-		}
-		v := usd * rate
-		return fmt.Sprintf("%s%.6f", symbol, v)
-	case operation_setting.QuotaDisplayTypeTokens:
-		return fmt.Sprintf("%d", quota)
-	default:
-		return fmt.Sprintf("＄%.6f", q/common.QuotaPerUnit)
+// LogQuota formats a quota for a server log line.
+func LogQuota(quota int) string {
+	symbol, value, tokens := displayQuotaValue(quota)
+	if tokens {
+		return common.LogText("%d quota points", quota)
 	}
+	return common.LogText("%s%.6f quota", symbol, value)
+}
+
+func FormatQuota(quota int) string {
+	symbol, value, tokens := displayQuotaValue(quota)
+	if tokens {
+		return fmt.Sprintf("%d", quota)
+	}
+	return fmt.Sprintf("%s%.6f", symbol, value)
 }
 
 // LogJson 仅供测试使用 only for test

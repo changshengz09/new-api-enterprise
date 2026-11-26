@@ -22,6 +22,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
 
 	"github.com/gin-gonic/gin"
@@ -314,7 +315,7 @@ func Report(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInf
 		job.record.Usage = usage
 		job.record.Cost.Quota = params.Quota
 	}
-	job.record.Cost.USD = float64(job.record.Cost.Quota) / common.QuotaPerUnit
+	job.record.Cost.USD = operation_setting.QuotaToUSD(int64(job.record.Cost.Quota))
 	if apiErr != nil {
 		job.record.Error = newReportError(format, apiErr, common.UpstreamAddresses(c))
 	}

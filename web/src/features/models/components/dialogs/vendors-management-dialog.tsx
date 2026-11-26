@@ -142,7 +142,7 @@ export function VendorsManagementDialog(props: {
               disabled={page === 1}
               onClick={() => setPage(page - 1)}
             >
-              {t('Previous')}
+              {t('Previous page')}
             </Button>
             <span className='text-sm'>{page}</span>
             <Button
@@ -151,7 +151,7 @@ export function VendorsManagementDialog(props: {
               disabled={page * 20 >= (query.data?.total ?? 0)}
               onClick={() => setPage(page + 1)}
             >
-              {t('Next')}
+              {t('Next page')}
             </Button>
           </div>
         </div>

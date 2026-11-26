@@ -24,6 +24,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { getCurrencyDisplay } from '@/lib/currency'
 
 import { safeJsonParseWithValidation } from '../utils/json-parser'
 import { isArray } from '../utils/json-validators'
@@ -38,6 +39,8 @@ export function AmountOptionsVisualEditor({
   onChange,
 }: AmountOptionsVisualEditorProps) {
   const { t } = useTranslation()
+  const currencySymbol =
+    getCurrencyDisplay().config.baseCurrency === 'CNY' ? '¥' : '$'
   const [newAmount, setNewAmount] = useState('')
 
   const amounts = useMemo(() => {
@@ -112,7 +115,10 @@ export function AmountOptionsVisualEditor({
                 className='text-base'
                 copyable={false}
               >
-                <span className='font-mono'>${amount}</span>
+                <span className='font-mono'>
+                  {currencySymbol}
+                  {amount}
+                </span>
                 <Button
                   type='button'
                   variant='ghost'

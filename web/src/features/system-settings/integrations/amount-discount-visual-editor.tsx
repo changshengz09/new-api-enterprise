@@ -24,6 +24,7 @@ import { StaticDataTable } from '@/components/data-table/static/static-data-tabl
 import { StaticRowActions } from '@/components/data-table/static/static-row-actions'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
+import { getCurrencyDisplay } from '@/lib/currency'
 
 import { safeJsonParseWithValidation } from '../utils/json-parser'
 import { isObjectRecord } from '../utils/json-validators'
@@ -42,6 +43,8 @@ export function AmountDiscountVisualEditor({
   onChange,
 }: AmountDiscountVisualEditorProps) {
   const { t } = useTranslation()
+  const currencySymbol =
+    getCurrencyDisplay().config.baseCurrency === 'CNY' ? '¥' : '$'
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editData, setEditData] = useState<AmountDiscountData | null>(null)
 
@@ -152,7 +155,10 @@ export function AmountDiscountVisualEditor({
                 id: 'amount',
                 header: t('Recharge Amount'),
                 cell: (discount) => (
-                  <span className='font-mono text-sm'>${discount.amount}</span>
+                  <span className='font-mono text-sm'>
+                    {currencySymbol}
+                    {discount.amount}
+                  </span>
                 ),
               },
               {

@@ -104,7 +104,13 @@ describe('security sidebar visibility', () => {
       result.current
         .find((group) => group.id === 'personal')
         ?.items.map((item) => item.title)
-    ).toEqual(['Wallet', 'Profile', 'Security & Access'])
+    ).toEqual([
+      'Wallet',
+      'Enterprise credit',
+      'Enterprise bills',
+      'Profile',
+      'Security & Access',
+    ])
     expect(
       result.current
         .flatMap((group) => group.items)
@@ -319,4 +325,75 @@ describe('model pricing badge', () => {
     expect(get).not.toHaveBeenCalledWith('/api/option/model_pricing/issues')
     expect(badgedEntries()).toHaveLength(0)
   })
+})
+
+describe('enterprise menu visibility', () => {
+  function SidebarEntries() {
+    const { navGroups } = useSidebarView()
+    return (
+      <ul aria-label='Sidebar entries'>
+        {navGroups.flatMap((group) =>
+          group.items.map((item) => (
+            <li key={`${group.id}:${item.title}`}>
+              {`${group.id}:${item.title}:${'url' in item ? item.url : ''}`}
+            </li>
+          ))
+        )}
+      </ul>
+    )
+  }
+
+  async function renderSidebarFor(role: number) {
+    // The model pricing badge queries the option API for super administrators.
+    vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+      data: {
+        success: true,
+        data: url === '/api/option/model_pricing/issues' ? [] : {},
+      },
+    }))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(['status'], { SidebarModulesAdmin: '' })
+    useAuthStore.getState().auth.setUser({ id: 1, username: 'alice', role })
+    const router = createRouter({
+      routeTree: createRootRoute({ component: SidebarEntries }),
+      history: createMemoryHistory({ initialEntries: ['/dashboard/overview'] }),
+    })
+    await router.load()
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    await screen.findByRole('list', { name: 'Sidebar entries' })
+  }
+
+  it('shows both personal enterprise entries to a regular user', async () => {
+    await renderSidebarFor(ROLE.USER)
+
+    expect(
+      screen.getByText('personal:Enterprise credit:/enterprise')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('personal:Enterprise bills:/enterprise/bills')
+    ).toBeInTheDocument()
+  })
+
+  it.each([ROLE.ADMIN, ROLE.SUPER_ADMIN])(
+    'hides both personal enterprise entries from administrator role %i',
+    async (role) => {
+      await renderSidebarFor(role)
+
+      expect(
+        screen.queryByText('personal:Enterprise credit:/enterprise')
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText('personal:Enterprise bills:/enterprise/bills')
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByText('admin:Enterprise bills:/enterprise-bills')
+      ).toBeInTheDocument()
+    }
+  )
 })

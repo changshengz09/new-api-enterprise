@@ -376,8 +376,19 @@ func migrateDB() error {
 		&CasbinRule{},
 		&AuthzRole{},
 		&UserAccessToken{},
+		&Enterprise{},
+		&EnterpriseCreditBucket{},
+		&EnterpriseCreditHold{},
+		&EnterpriseCreditDaily{},
+		&EnterpriseCreditAdjustment{},
+		&BillingStatement{},
+		&BillingStatementItem{},
+		&OfflinePayment{},
 	)
 	if err != nil {
+		return err
+	}
+	if err := EnsureEnterpriseBuckets(); err != nil {
 		return err
 	}
 	if err := InitializeUserAuthVersions(); err != nil {

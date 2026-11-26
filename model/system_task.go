@@ -26,6 +26,7 @@ const (
 	SystemTaskTypeAsyncTaskPoll  = "async_task_poll"
 	SystemTaskTypeChannelBalance = "channel_balance"
 	SystemTaskTypeCleanup        = "system_task_cleanup"
+	SystemTaskTypeEnterpriseBill = "enterprise_billing"
 
 	systemTaskCleanupBatchSize = 500
 )

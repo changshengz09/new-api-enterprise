@@ -138,6 +138,16 @@ For commercial licensing, please contact support@quantumnous.com
   }
 }
 
+/* Placeholder hints are a lighter gray than regular muted text so they recede
+ * behind entered values. Kept unlayered so it also wins over the
+ * `placeholder:text-muted-foreground` utilities on the field components. */
+input::placeholder,
+textarea::placeholder,
+[data-slot='select-trigger'][data-placeholder] {
+  color: color-mix(in oklch, var(--muted-foreground) 60%, transparent);
+  opacity: 1;
+}
+
 /* Vercel Geist-style skeleton shimmer */
 .skeleton-shimmer {
   background: linear-gradient(

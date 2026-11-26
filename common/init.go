@@ -35,6 +35,13 @@ func InitEnv() {
 	envVersion := os.Getenv("VERSION")
 	if envVersion != "" {
 		Version = envVersion
+	} else if Version == DefaultVersion {
+		// Local builds (go run, plain go build) carry neither ldflags nor the
+		// environment variable, so fall back to the VERSION file in the source
+		// tree. Release builds inject a real version and skip this.
+		if fileVersion := loadVersionFromFile(); fileVersion != "" {
+			Version = fileVersion
+		}
 	}
 
 	if *PrintVersion {
@@ -244,4 +251,27 @@ func initConstantEnv() {
 		}
 	}
 	constant.TrustedRedirectDomains = trustedDomains
+}
+
+// loadVersionFromFile returns the first non-empty line of a VERSION file placed
+// in the working directory or next to the executable, with BOM and whitespace
+// trimmed. It returns "" when no readable VERSION file is found, which keeps the
+// version injected at link time in release images that ship only the binary.
+func loadVersionFromFile() string {
+	candidates := []string{"VERSION"}
+	if exe, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "VERSION"))
+	}
+	for _, path := range candidates {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for line := range strings.SplitSeq(strings.TrimPrefix(string(content), "\ufeff"), "\n") {
+			if version := strings.TrimSpace(line); version != "" {
+				return version
+			}
+		}
+	}
+	return ""
 }

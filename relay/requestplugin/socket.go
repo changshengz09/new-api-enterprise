@@ -16,6 +16,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
 
 	"github.com/gin-gonic/gin"
@@ -671,7 +672,7 @@ func (r *Realtime) report(response *realtimeResponse, usage *dto.RealtimeUsage, 
 			DurationMs:     time.Since(response.started).Milliseconds(),
 			RequestPlugins: pending,
 			Response:       &reportResponse{Status: 200, Stream: true, Bytes: written, Truncated: written > int64(len(kept))},
-			Cost:           reportCost{Quota: quota, USD: float64(quota) / common.QuotaPerUnit},
+			Cost:           reportCost{Quota: quota, USD: operation_setting.QuotaToUSD(int64(quota))},
 		},
 	}
 	job.record.User = reportUser{ID: r.call.User.ID, Username: r.call.User.Username}

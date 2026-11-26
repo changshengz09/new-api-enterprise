@@ -60,6 +60,18 @@ func getWaffoCurrency() string {
 	return "USD"
 }
 
+// waffoBaseCurrencyError rejects a Waffo currency that differs from the site's
+// base currency: the quote is denominated in the base currency, while Waffo
+// charges OrderCurrency, so a mismatch would misprice every top-up.
+func waffoBaseCurrencyError() error {
+	currency := strings.ToUpper(strings.TrimSpace(getWaffoCurrency()))
+	base := operation_setting.GetBaseCurrency()
+	if currency == base {
+		return nil
+	}
+	return common.NewMessage("Waffo currency {{currency}} does not match the base currency {{base}}", map[string]any{"currency": currency, "base": base})
+}
+
 func buildWaffoTopUpGoodsInfo(amount int64) *order.GoodsInfo {
 	appName := strings.TrimSpace(common.SystemName)
 	if appName == "" {
@@ -83,9 +95,9 @@ func formatWaffoAmount(amount float64, currency string) string {
 	return fmt.Sprintf("%.2f", amount)
 }
 
-// getWaffoPayMoney converts the user-facing amount to USD for Waffo payment.
-// Waffo only accepts USD, so this function handles the conversion from different
-// display types (USD/CNY/TOKENS) to the actual USD amount to charge.
+// getWaffoPayMoney converts the user-facing amount to the configured Waffo
+// currency. WaffoCurrency must equal the base currency, so the result is a
+// base-currency amount; the TOKENS display converts back to base units first.
 func getWaffoPayMoney(amount float64, group string) float64 {
 	originalAmount := amount
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
@@ -112,6 +124,10 @@ type WaffoPayRequest struct {
 }
 
 func RequestWaffoAmount(c *gin.Context) {
+	if err := waffoBaseCurrencyError(); err != nil {
+		paymentError(c, err)
+		return
+	}
 	var req WaffoPayRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		paymentError(c, common.NewMessage("Invalid parameters"))
@@ -145,8 +161,15 @@ func RequestWaffoAmount(c *gin.Context) {
 
 // RequestWaffoPay 创建 Waffo 支付订单
 func RequestWaffoPay(c *gin.Context) {
+	if rejectPostpaidPrepaidPurchase(c) {
+		return
+	}
 	if !setting.WaffoEnabled {
 		paymentError(c, common.NewMessage("Waffo payment is not enabled"))
+		return
+	}
+	if err := waffoBaseCurrencyError(); err != nil {
+		paymentError(c, err)
 		return
 	}
 

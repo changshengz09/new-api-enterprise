@@ -19,6 +19,7 @@ import (
 
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 )
 
 // ---------------------------------------------------------------------------
@@ -51,11 +52,8 @@ func (s *BillingSession) Settle(actualQuota int) error {
 		return nil
 	}
 	delta := actualQuota - s.preConsumedQuota
-	if delta == 0 {
-		s.settled = true
-		return nil
-	}
-	// 1) 调整资金来源（仅在尚未提交时执行，防止重复调用）
+	// 资金来源必须收到 Settle(0)：企业授信靠它删除在途 hold，
+	// 否则零差额成功请求会永久留下 hold，holds 表退化为 O(请求数)。
 	if !s.fundingSettled {
 		if err := s.funding.Settle(delta); err != nil {
 			return err
@@ -64,7 +62,7 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	}
 	// 2) 调整令牌额度
 	var tokenErr error
-	if !s.relayInfo.IsPlayground {
+	if delta != 0 && !s.relayInfo.IsPlayground {
 		if delta > 0 {
 			tokenErr = model.DecreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, delta)
 		} else {
@@ -145,6 +143,10 @@ func (s *BillingSession) needsRefundLocked() bool {
 	}
 	// 订阅可能在 tokenConsumed=0 时仍预扣了额度
 	if sub, ok := s.funding.(*SubscriptionFunding); ok && sub.preConsumed > 0 {
+		return true
+	}
+	// 企业授信同理：hold 与令牌额度是两套状态。
+	if credit, ok := s.funding.(*CreditFunding); ok && credit.Consumed() > 0 {
 		return true
 	}
 	return false
@@ -235,6 +237,9 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 			}
 			s.tokenConsumed = 0
 		}
+		if apiErr := enterpriseFundingError(err); apiErr != nil {
+			return apiErr
+		}
 		// TODO: model 层应定义哨兵错误（如 ErrNoActiveSubscription），用 errors.Is 替代字符串匹配
 		if errors.Is(err, ErrInsufficientWalletQuota) {
 			userQuota, quotaErr := model.GetUserQuota(s.relayInfo.UserId, false)
@@ -261,8 +266,73 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 	return nil
 }
 
+// enterpriseAdmissionError 在创建会话时做企业准入判定：
+// 状态来自运行态（缓存 30 秒），但即便缓存陈旧，预扣时的桶行条件更新仍会拒绝。
+// 硬停是软判定，用于止血而不是精确限额。
+func enterpriseAdmissionError(runtime *model.EnterpriseRuntime) *types.NewAPIError {
+	if runtime == nil {
+		return nil
+	}
+	if runtime.Status != model.EnterpriseStatusEnabled {
+		return types.NewErrorWithStatusCode(
+			errors.New("enterprise credit is suspended or closed"),
+			types.ErrorCodeEnterpriseSuspended,
+			http.StatusForbidden,
+			types.ErrOptionWithSkipRetry(),
+			types.ErrOptionWithNoRecordErrorLog(),
+		)
+	}
+	if runtime.HardStopQuota > 0 && runtime.OccupiedQuota() >= runtime.HardStopQuota {
+		return types.NewErrorWithStatusCode(
+			errors.New("enterprise credit hard stop reached"),
+			types.ErrorCodeEnterpriseSuspended,
+			http.StatusForbidden,
+			types.ErrOptionWithSkipRetry(),
+			types.ErrOptionWithNoRecordErrorLog(),
+		)
+	}
+	return nil
+}
+
+func enterpriseFundingError(err error) *types.NewAPIError {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, model.ErrEnterpriseSuspended):
+		return types.NewErrorWithStatusCode(
+			errors.New("enterprise credit is suspended or closed"),
+			types.ErrorCodeEnterpriseSuspended,
+			http.StatusForbidden,
+			types.ErrOptionWithSkipRetry(),
+			types.ErrOptionWithNoRecordErrorLog(),
+		)
+	case errors.Is(err, ErrEnterpriseRequestQuotaExceeded):
+		return types.NewErrorWithStatusCode(
+			errors.New("request quota exceeds the enterprise limit"),
+			types.ErrorCodeEnterpriseRequestQuotaExceeded,
+			http.StatusForbidden,
+			types.ErrOptionWithSkipRetry(),
+			types.ErrOptionWithNoRecordErrorLog(),
+		)
+	case errors.Is(err, model.ErrEnterpriseBucketMissing):
+		// 桶行缺失是数据错误，不能表现成「莫名其妙全挂起」。
+		common.SysError(common.LogText("enterprise credit bucket is missing: %s", err.Error()))
+		return types.NewError(errors.New("enterprise credit account is incomplete"), types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+	default:
+		return nil
+	}
+}
+
 func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) error {
 	switch funding := s.funding.(type) {
+	case *CreditFunding:
+		if err := funding.PreConsume(delta); err != nil {
+			if apiErr := enterpriseFundingError(err); apiErr != nil {
+				return apiErr
+			}
+			return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+		}
+		return nil
 	case *WalletFunding:
 		if requireAvailableQuota {
 			// Image quantities and task retry prices are known before
@@ -302,6 +372,10 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 
 func (s *BillingSession) rollbackFundingReserve(delta int) {
 	switch funding := s.funding.(type) {
+	case *CreditFunding:
+		if err := funding.RollbackReserve(delta); err != nil {
+			common.SysLog(common.LogText("error rolling back enterprise credit reserve: %s", err.Error()))
+		}
 	case *WalletFunding:
 		if err := model.IncreaseUserQuota(funding.userId, delta, false); err != nil {
 			common.SysLog(common.LogText("error rolling back wallet funding reserve: %s", err.Error()))
@@ -332,8 +406,11 @@ func (s *BillingSession) shouldTrust(c *gin.Context) bool {
 		return false
 	}
 
-	trustQuota := operation_setting.GetQuotaSetting().TrustQuotaUSD * common.QuotaPerUnit
-	if trustQuota <= 0 || math.IsNaN(trustQuota) || math.IsInf(trustQuota, 0) {
+	// TrustQuotaUSD is a USD-denominated threshold; convert it to base-currency
+	// quota so a CNY deployment keeps the same real bypass threshold.
+	trustQuotaDecimal, rateErr := operation_setting.UsdPriceToQuota(decimal.NewFromFloat(operation_setting.GetQuotaSetting().TrustQuotaUSD))
+	trustQuota := trustQuotaDecimal.InexactFloat64()
+	if rateErr != nil || trustQuota <= 0 || math.IsNaN(trustQuota) || math.IsInf(trustQuota, 0) {
 		return false
 	}
 
@@ -367,6 +444,14 @@ func (s *BillingSession) syncRelayInfo() {
 	info.FinalPreConsumedQuota = s.preConsumedQuota
 	info.BillingSource = s.funding.Source()
 
+	if credit, ok := s.funding.(*CreditFunding); ok {
+		info.EnterpriseId = credit.enterpriseId
+		info.EnterpriseDiscountPermille = credit.discountPermille
+	} else {
+		info.EnterpriseId = 0
+		info.EnterpriseDiscountPermille = 0
+	}
+
 	if sub, ok := s.funding.(*SubscriptionFunding); ok {
 		info.SubscriptionId = sub.subscriptionId
 		info.SubscriptionPreConsumed = sub.preConsumed + int64(s.extraReserved)
@@ -392,6 +477,27 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 	}
 
 	pref := common.NormalizeBillingPreference(relayInfo.UserSetting.BillingPreference)
+
+	// 企业后付优先于用户的计费偏好：企业主账号的额度由授信承担，
+	// 不检查钱包余额，也不扣订阅额度。
+	enterpriseRuntime, enterpriseErr := model.GetEnterpriseRuntime(relayInfo.UserId)
+	if enterpriseErr != nil {
+		return nil, types.NewError(enterpriseErr, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+	}
+	if enterpriseRuntime != nil && enterpriseRuntime.IsPostpaid() {
+		if apiErr := enterpriseAdmissionError(enterpriseRuntime); apiErr != nil {
+			return nil, apiErr
+		}
+		session := &BillingSession{
+			relayInfo: relayInfo,
+			funding:   NewCreditFunding(relayInfo, enterpriseRuntime, relayInfo.GetBillingModelName()),
+			lang:      i18n.StatedLang(c),
+		}
+		if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {
+			return nil, apiErr
+		}
+		return session, nil
+	}
 
 	// 钱包路径需要先检查用户额度
 	tryWallet := func() (*BillingSession, *types.NewAPIError) {

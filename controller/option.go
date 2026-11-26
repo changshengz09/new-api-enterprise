@@ -111,6 +111,15 @@ func GetOptions(c *gin.Context) {
 		Key: "ResendKeyConfigured", Value: strconv.FormatBool(strings.TrimSpace(common.OptionMap["ResendApiKey"]) != ""),
 	})
 	common.OptionMapRWMutex.Unlock()
+	// 基准货币一旦有业务数据就定型：管理端据此把下拉置灰。真正校验在
+	// UpdateOption 里，这里只让界面提前说明；读取失败按“已锁定”处理。
+	baseCurrencyLocked := true
+	if locked, lockErr := model.HasBusinessData(); lockErr == nil {
+		baseCurrencyLocked = locked
+	}
+	options = append(options, &model.Option{
+		Key: "BaseCurrencyLocked", Value: strconv.FormatBool(baseCurrencyLocked),
+	})
 	// Display the same effective expressions used by pricing and settlement,
 	// including built-in defaults absent from persisted administrator options.
 	for key, values := range map[string]map[string]string{
@@ -274,6 +283,31 @@ func UpdateOption(c *gin.Context) {
 			common.ApiErrorT(c, "The Classic frontend has been removed. The theme can only be set to default")
 			return
 		}
+	case "general_setting.base_currency":
+		baseCurrency := option.Value.(string)
+		if !operation_setting.IsValidBaseCurrency(baseCurrency) {
+			common.ApiErrorT(c, "The base currency must be USD or CNY")
+			return
+		}
+		if baseCurrency != operation_setting.GetBaseCurrency() {
+			// 基准货币决定全站额度、余额、日志与账单的记账单位，一旦有交易或
+			// 用量就不是单纯的展示配置。
+			locked, lockErr := model.HasBusinessData()
+			if lockErr != nil {
+				common.ApiError(c, lockErr)
+				return
+			}
+			if locked {
+				common.ApiErrorT(c, "The base currency cannot be changed once business data exists")
+				return
+			}
+		}
+	case "general_setting.quota_display_type":
+		displayType := option.Value.(string)
+		if !operation_setting.IsQuotaDisplayTypeAllowed(displayType, operation_setting.GetBaseCurrency()) {
+			common.ApiErrorT(c, "The money display mode must match the base currency ({{currency}})", map[string]any{"currency": operation_setting.GetBaseCurrency()})
+			return
+		}
 	case "GroupRatio":
 		err = ratio_setting.CheckGroupRatio(option.Value.(string))
 		if err != nil {
@@ -421,6 +455,26 @@ func UpdateOption(c *gin.Context) {
 		}
 		recordPasskeyDomainAudit(c, change, false, nil)
 		common.ApiSuccess(c, change)
+		return
+	}
+	if option.Key == "general_setting.base_currency" {
+		baseCurrency := option.Value.(string)
+		values := map[string]string{"general_setting.base_currency": baseCurrency}
+		// 同时归一化展示模式，避免“人民币基准 + 美元展示”的非法中间态。
+		if !operation_setting.IsQuotaDisplayTypeAllowed(operation_setting.GetQuotaDisplayType(), baseCurrency) {
+			values["general_setting.quota_display_type"] = operation_setting.NormalizeBaseCurrency(baseCurrency)
+		}
+		if err := model.UpdateOptionsBulk(values); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		recordManageAudit(c, "option.update", map[string]any{
+			"key": option.Key,
+		})
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"message": "",
+		})
 		return
 	}
 	err = model.UpdateOption(option.Key, option.Value.(string))

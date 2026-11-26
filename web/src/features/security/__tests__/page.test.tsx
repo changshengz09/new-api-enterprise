@@ -206,6 +206,17 @@ describe('security page migration', () => {
     ).toBeVisible()
   })
 
+  it('keeps the delete account button disabled and does not open its dialog on click', async () => {
+    await renderPage()
+    const user = userEvent.setup()
+    const deleteButton = await screen.findByRole('button', {
+      name: 'Delete Account',
+    })
+    expect(deleteButton).toBeDisabled()
+    await user.click(deleteButton)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('built-in and custom bindings share one compact responsive grid', async () => {
     await renderPage()
     const bindings = await screen.findByRole('list', {

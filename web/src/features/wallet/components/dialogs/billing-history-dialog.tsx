@@ -45,11 +45,11 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { formatCurrencyFromUSD } from '@/lib/currency'
-import { formatNumber } from '@/lib/format'
+import { formatBaseMoneyAmount, formatPaymentAmount } from '@/lib/currency'
 
 import { useBillingHistory } from '../../hooks/use-billing-history'
 import {
+  getPaymentCurrency,
   getStatusConfig,
   getPaymentMethodName,
   formatTimestamp,
@@ -248,7 +248,7 @@ export function BillingHistoryDialog({
                             {t('Amount')}
                           </Label>
                           <div className='text-sm font-semibold'>
-                            {formatCurrencyFromUSD(record.amount, {
+                            {formatBaseMoneyAmount(record.amount, {
                               digitsLarge: 2,
                               digitsSmall: 2,
                               abbreviate: false,
@@ -260,7 +260,10 @@ export function BillingHistoryDialog({
                             {t('Payment')}
                           </Label>
                           <div className='text-sm font-semibold text-red-600'>
-                            {formatNumber(record.money)}
+                            {formatPaymentAmount(
+                              record.money,
+                              getPaymentCurrency(record.payment_method)
+                            )}
                           </div>
                         </div>
                       </div>

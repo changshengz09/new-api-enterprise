@@ -197,6 +197,9 @@ func main() {
 		model.InitBatchUpdater()
 	}
 
+	// 企业授信日汇总：结算时只入内存队列，每 5 秒批量 upsert，不在请求路径上。
+	service.StartEnterpriseDailyWriter()
+
 	host := os.Getenv("HOST")
 	if os.Getenv("ENABLE_PPROF") == "true" {
 		gopool.Go(func() {

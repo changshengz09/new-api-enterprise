@@ -310,6 +310,10 @@ func AddToken(c *gin.Context) {
 	}
 	params := tokenAuditParams(c)
 	params["name"] = token.Name
+	// 后付企业名下令牌必须无限额度，忽略入参的 false。
+	if postpaid, err := service.IsPostpaidUser(c.GetInt("id")); err == nil && postpaid {
+		token.UnlimitedQuota = true
+	}
 	// 非无限额度时，检查额度值是否超出有效范围
 	if !token.UnlimitedQuota {
 		if token.RemainQuota < 0 {
@@ -416,6 +420,12 @@ func UpdateToken(c *gin.Context) {
 	if len(token.Name) > 50 {
 		common.ApiErrorT(c, "Token name is too long")
 		return
+	}
+	if statusOnly == "" {
+		if postpaid, err := service.IsPostpaidUser(userId); err == nil && postpaid && !token.UnlimitedQuota {
+			common.ApiErrorT(c, "Tokens of a postpaid enterprise must keep unlimited quota")
+			return
+		}
 	}
 	if !token.UnlimitedQuota {
 		if token.RemainQuota < 0 {

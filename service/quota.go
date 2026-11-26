@@ -36,6 +36,7 @@ type QuotaInfo struct {
 	ModelPrice    float64
 	ModelRatio    float64
 	GroupRatio    float64
+	UsdToBaseRate float64
 }
 
 func hasCustomModelRatio(modelName string, currentRatio float64) bool {
@@ -47,12 +48,17 @@ func hasCustomModelRatio(modelName string, currentRatio float64) bool {
 }
 
 func calculateAudioQuota(info QuotaInfo) (int, *common.QuotaClamp) {
+	usdToBaseRate := info.UsdToBaseRate
+	if usdToBaseRate <= 0 {
+		usdToBaseRate = 1
+	}
+	dUsdToBaseRate := decimal.NewFromFloat(usdToBaseRate)
 	if info.UsePrice {
 		modelPrice := decimal.NewFromFloat(info.ModelPrice)
 		quotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 		groupRatio := decimal.NewFromFloat(info.GroupRatio)
 
-		quota := modelPrice.Mul(quotaPerUnit).Mul(groupRatio)
+		quota := modelPrice.Mul(quotaPerUnit).Mul(groupRatio).Mul(dUsdToBaseRate)
 		return common.QuotaFromDecimalChecked(quota)
 	}
 
@@ -62,7 +68,7 @@ func calculateAudioQuota(info QuotaInfo) (int, *common.QuotaClamp) {
 
 	groupRatio := decimal.NewFromFloat(info.GroupRatio)
 	modelRatio := decimal.NewFromFloat(info.ModelRatio)
-	ratio := groupRatio.Mul(modelRatio)
+	ratio := groupRatio.Mul(modelRatio).Mul(dUsdToBaseRate)
 
 	inputTextTokens := decimal.NewFromInt(int64(info.InputDetails.TextTokens))
 	outputTextTokens := decimal.NewFromInt(int64(info.OutputDetails.TextTokens))
@@ -91,15 +97,6 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	if relayInfo.UsePrice {
 		return 0, nil
 	}
-	userQuota, err := model.GetUserQuota(relayInfo.UserId, false)
-	if err != nil {
-		return 0, err
-	}
-
-	token, err := model.GetTokenByKey(strings.TrimPrefix(relayInfo.TokenKey, "sk-"), false)
-	if err != nil {
-		return 0, err
-	}
 
 	modelName := relayInfo.OriginModelName
 	textInputTokens := usage.InputTokenDetails.TextTokens
@@ -121,6 +118,8 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	if ok {
 		actualGroupRatio = userGroupRatio
 	}
+	// 企业折扣必须和 HandleGroupRatio 同一口径，否则实时音频按原价扣。
+	actualGroupRatio, _, _ = ApplyEnterpriseDiscount(relayInfo.UserId, actualGroupRatio)
 
 	quotaInfo := QuotaInfo{
 		InputDetails: TokenDetails{
@@ -131,14 +130,63 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 			TextTokens:  textOutTokens,
 			AudioTokens: audioOutTokens,
 		},
-		ModelName:  modelName,
-		UsePrice:   relayInfo.UsePrice,
-		ModelRatio: modelRatio,
-		GroupRatio: actualGroupRatio,
+		ModelName:     modelName,
+		UsePrice:      relayInfo.UsePrice,
+		ModelRatio:    modelRatio,
+		GroupRatio:    actualGroupRatio,
+		UsdToBaseRate: relayInfo.PriceData.GetUsdToBaseRate(),
 	}
 
 	quota, clamp := calculateAudioQuota(quotaInfo)
 	noteQuotaClamp(relayInfo, clamp)
+
+	// 企业后付：跳过钱包余额检查，按「每个响应」记入授信。
+	runtime, runtimeErr := ResolvePostpaidEnterprise(relayInfo.UserId)
+	if runtimeErr != nil {
+		common.SysError(common.LogText("failed to resolve enterprise runtime for user %d: %s", relayInfo.UserId, runtimeErr.Error()))
+	}
+	if runtime != nil || relayInfo.EnterpriseId > 0 {
+		if relayInfo.BillingSource != BillingSourceCredit {
+			relayInfo.BillingSource = BillingSourceCredit
+		}
+		if runtime != nil {
+			relayInfo.EnterpriseId = runtime.EnterpriseId
+			relayInfo.EnterpriseDiscountPermille = runtime.DiscountPermille
+		}
+		if quota == 0 {
+			return 0, nil
+		}
+		relayInfo.RealtimeResponseSeq++
+		businessKey := fmt.Sprintf("realtime:%s:%d", relayInfo.RequestId, relayInfo.RealtimeResponseSeq)
+		handled, adjustErr := AdjustEnterpriseCreditForRelay(relayInfo, quota, model.EnterpriseAdjustReasonRealtime, businessKey)
+		if adjustErr != nil {
+			return 0, adjustErr
+		}
+		if !handled {
+			return 0, errors.New("enterprise credit account is unavailable for this request")
+		}
+		if quota != 0 && !relayInfo.IsPlayground {
+			if quota > 0 {
+				if err := model.DecreaseTokenQuota(relayInfo.TokenId, relayInfo.TokenKey, quota); err != nil {
+					return 0, err
+				}
+			} else if err := model.IncreaseTokenQuota(relayInfo.TokenId, relayInfo.TokenKey, -quota); err != nil {
+				return 0, err
+			}
+		}
+		logger.LogInfo(ctx, common.LogText("realtime streaming consumed enterprise credit, quota: %d", quota))
+		return quota, nil
+	}
+
+	userQuota, err := model.GetUserQuota(relayInfo.UserId, false)
+	if err != nil {
+		return 0, err
+	}
+
+	token, err := model.GetTokenByKey(strings.TrimPrefix(relayInfo.TokenKey, "sk-"), false)
+	if err != nil {
+		return 0, err
+	}
 
 	if userQuota < quota {
 		return 0, fmt.Errorf("user quota is not enough, user quota: %s, need quota: %s", logger.FormatQuota(userQuota), logger.FormatQuota(quota))
@@ -195,10 +243,11 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 			TextTokens:  textOutTokens,
 			AudioTokens: audioOutTokens,
 		},
-		ModelName:  modelName,
-		UsePrice:   usePrice,
-		ModelRatio: modelRatio,
-		GroupRatio: groupRatio,
+		ModelName:     modelName,
+		UsePrice:      usePrice,
+		ModelRatio:    modelRatio,
+		GroupRatio:    groupRatio,
+		UsdToBaseRate: relayInfo.PriceData.GetUsdToBaseRate(),
 	}
 
 	quota, clamp := calculateAudioQuota(quotaInfo)
@@ -334,10 +383,11 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 			TextTokens:  textOutTokens,
 			AudioTokens: audioOutTokens,
 		},
-		ModelName:  billingModelName,
-		UsePrice:   usePrice,
-		ModelRatio: modelRatio,
-		GroupRatio: groupRatio,
+		ModelName:     billingModelName,
+		UsePrice:      usePrice,
+		ModelRatio:    modelRatio,
+		GroupRatio:    groupRatio,
+		UsdToBaseRate: relayInfo.PriceData.GetUsdToBaseRate(),
 	}
 
 	quota, clamp := calculateAudioQuota(quotaInfo)
@@ -438,6 +488,30 @@ func PostConsumeQuota(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQu
 }
 
 func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQuota int, sendEmail bool) (result postConsumeQuotaResult, err error) {
+
+	// 0) 企业授信：无 BillingSession 的兜底结算走幂等调整，不碰主账号钱包。
+	if relayInfo != nil && relayInfo.BillingSource == BillingSourceCredit {
+		handled, adjustErr := AdjustEnterpriseCreditForRelay(relayInfo, quota, model.EnterpriseAdjustReasonRelay, "relay:"+relayInfo.RequestId)
+		if handled {
+			if adjustErr != nil {
+				return result, adjustErr
+			}
+			result.FundingApplied = true
+			if quota != 0 && !relayInfo.IsPlayground {
+				if quota > 0 {
+					err = model.DecreaseTokenQuota(relayInfo.TokenId, relayInfo.TokenKey, quota)
+				} else {
+					err = model.IncreaseTokenQuota(relayInfo.TokenId, relayInfo.TokenKey, -quota)
+				}
+				if err != nil {
+					return result, err
+				}
+				result.TokenApplied = true
+			}
+			return result, nil
+		}
+		return result, errors.New("enterprise credit account is unavailable for this request")
+	}
 
 	// 1) Consume from wallet quota OR subscription item
 	if relayInfo != nil && relayInfo.BillingSource == BillingSourceSubscription {

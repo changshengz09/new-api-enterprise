@@ -56,11 +56,12 @@ export function AccountActionCard(props: AccountActionCardProps) {
     },
   }
   const action = actions[props.action]
+  const isDelete = props.action === 'delete'
   return (
     <>
       <Card
         data-card-hover='false'
-        className={`gap-0 py-0 ${props.action === 'delete' ? 'ring-destructive/30' : ''}`}
+        className={`gap-0 py-0 ${isDelete ? 'ring-destructive/30' : ''}`}
       >
         <div className='flex items-center gap-3 px-3 py-2.5 sm:px-4'>
           <IconBadge tone='neutral' size='sm'>
@@ -75,7 +76,8 @@ export function AccountActionCard(props: AccountActionCardProps) {
           <Button
             type='button'
             size='sm'
-            variant={props.action === 'delete' ? 'destructive' : 'outline'}
+            variant={isDelete ? 'destructive' : 'outline'}
+            disabled={isDelete}
             onClick={() => setOpen(true)}
           >
             {action.title}
@@ -91,7 +93,7 @@ export function AccountActionCard(props: AccountActionCardProps) {
           onSuccess={props.onUpdate}
         />
       )}
-      {props.action === 'delete' && (
+      {isDelete && (
         <DeleteAccountDialog
           open={open}
           onOpenChange={setOpen}

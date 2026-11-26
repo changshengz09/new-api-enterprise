@@ -208,6 +208,22 @@ func appendBillingInfo(relayInfo *relaycommon.RelayInfo, other *model.LogOther) 
 	if relayInfo.UserSetting.BillingPreference != "" {
 		other.SetPublic("billing_preference", relayInfo.UserSetting.BillingPreference)
 	}
+	if relayInfo.BillingSource == BillingSourceCredit {
+		if relayInfo.EnterpriseId != 0 {
+			other.SetPublic("enterprise_id", relayInfo.EnterpriseId)
+		}
+		if relayInfo.EnterpriseDiscountPermille > 0 {
+			other.SetPublic("enterprise_discount_permille", relayInfo.EnterpriseDiscountPermille)
+		}
+		// base_quota 是折前额度，用于账单复核；折扣 1000 时与 quota 相同。
+		if actual := relayInfo.SettledQuota; actual > 0 {
+			baseQuota := actual
+			if relayInfo.EnterpriseDiscountPermille > 0 && relayInfo.EnterpriseDiscountPermille != 1000 {
+				baseQuota = actual * 1000 / relayInfo.EnterpriseDiscountPermille
+			}
+			other.SetPublic("base_quota", baseQuota)
+		}
+	}
 	if relayInfo.BillingSource == "subscription" {
 		if relayInfo.SubscriptionId != 0 {
 			other.SetPublic("subscription_id", relayInfo.SubscriptionId)

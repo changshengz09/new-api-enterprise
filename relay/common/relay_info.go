@@ -152,6 +152,16 @@ type RelayInfo struct {
 	// SubscriptionPlanId / SubscriptionPlanTitle are used for logging/UI display.
 	SubscriptionPlanId    int
 	SubscriptionPlanTitle string
+	// EnterpriseId / EnterpriseDiscountPermille identify the postpaid enterprise
+	// that funds this request (BillingSource == "credit") and the discount applied.
+	EnterpriseId               int
+	EnterpriseDiscountPermille int
+	// RealtimeResponseSeq makes per-response realtime settlement idempotency keys
+	// unique; every Realtime response is charged separately.
+	RealtimeResponseSeq int
+	// SettledQuota is the final quota charged for this request. Log generation
+	// uses it to derive the pre-discount base quota for enterprise billing.
+	SettledQuota int
 	// RequestId is used for idempotent pre-consume/refund
 	RequestId string
 	// SubscriptionAmountTotal / SubscriptionAmountUsedAfterPreConsume are used to compute remaining in logs.

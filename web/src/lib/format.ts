@@ -84,7 +84,7 @@ export function formatCurrencyUSD(value: number | null | undefined): string {
 
 /**
  * Format quota into the configured display amount.
- * Quota is stored in units where `quotaPerUnit` equals 1 USD.
+ * Quota is stored in units where `quotaPerUnit` equals 1 base-currency unit.
  */
 export function formatQuota(quota: number): string {
   return formatQuotaWithCurrency(quota, {
@@ -96,6 +96,10 @@ export function formatQuota(quota: number): string {
 
 /**
  * Parse quota from the current display input back to quota units.
+ *
+ * The input is in display units (CNY, USD, custom or raw quota); the stored
+ * quota is denominated in the base currency, so a CNY deployment divides by
+ * QuotaPerUnit only once and never applies the USD display rate.
  */
 export function parseQuotaFromDollars(amount: number): number {
   if (!Number.isFinite(amount)) return 0
@@ -107,12 +111,14 @@ export function parseQuotaFromDollars(amount: number): number {
     return Math.round(amount)
   }
 
-  const exchangeRate =
-    meta.kind === 'currency' || meta.kind === 'custom' ? meta.exchangeRate : 1
+  let baseAmount = amount
+  if (config.baseCurrency !== 'CNY') {
+    const exchangeRate =
+      meta.kind === 'currency' || meta.kind === 'custom' ? meta.exchangeRate : 1
+    baseAmount = exchangeRate > 0 ? amount / exchangeRate : amount
+  }
 
-  const usdAmount = exchangeRate > 0 ? amount / exchangeRate : amount
-
-  return Math.round(usdAmount * config.quotaPerUnit)
+  return Math.round(baseAmount * config.quotaPerUnit)
 }
 
 /**
@@ -121,19 +127,24 @@ export function parseQuotaFromDollars(amount: number): number {
  */
 export function quotaUnitsToDollars(units: number): number {
   const { config, meta } = getCurrencyDisplay()
-  return quotaUnitsToDisplayAmount(units, config.quotaPerUnit, meta)
+  return quotaUnitsToDisplayAmount(units, config, meta)
 }
 
 function quotaUnitsToDisplayAmount(
   units: number,
-  quotaPerUnit: number,
+  config: ReturnType<typeof getCurrencyDisplay>['config'],
   meta: ReturnType<typeof getCurrencyDisplay>['meta']
 ): number {
   if (meta.kind === 'tokens') {
     return units
   }
 
-  return (units / quotaPerUnit) * meta.exchangeRate
+  const baseAmount = config.quotaPerUnit > 0 ? units / config.quotaPerUnit : 0
+  // On a CNY ledger quota / QuotaPerUnit is already CNY; on a USD ledger the
+  // display rate converts USD to the configured display currency.
+  return config.baseCurrency === 'CNY'
+    ? baseAmount
+    : baseAmount * meta.exchangeRate
 }
 
 /**
@@ -142,7 +153,7 @@ function quotaUnitsToDisplayAmount(
  */
 export function quotaUnitsToEditableAmount(units: number): number {
   const { config, meta } = getCurrencyDisplay()
-  const amount = quotaUnitsToDisplayAmount(units, config.quotaPerUnit, meta)
+  const amount = quotaUnitsToDisplayAmount(units, config, meta)
 
   if (meta.kind === 'tokens') {
     return Math.round(amount)
@@ -234,6 +245,42 @@ export function formatTimestampRelative(
 /** Format a Date object to YYYY-MM-DD HH:mm:ss */
 export function formatDateTimeStr(date: Date): string {
   return dayjs(date).format('YYYY-MM-DD HH:mm:ss')
+}
+
+/**
+ * Format Unix timestamp (seconds) to YYYY-MM-DD HH:mm:ss in the given IANA
+ * timezone, so enterprise-side period boundaries do not shift with the
+ * viewer's browser timezone. Empty or invalid names fall back to local time.
+ */
+export function formatTimestampInTimeZone(
+  timestamp: number,
+  timeZone: string
+): string {
+  if (!timestamp || timestamp === -1) {
+    return '-'
+  }
+  const options: Intl.DateTimeFormatOptions = {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }
+  let formatter: Intl.DateTimeFormat
+  try {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      ...options,
+      timeZone: timeZone || undefined,
+    })
+  } catch {
+    formatter = new Intl.DateTimeFormat('en-US', options)
+  }
+  const parts = formatter.formatToParts(new Date(timestamp * 1000))
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '00'
+  return `${value('year')}-${value('month')}-${value('day')} ${value('hour')}:${value('minute')}:${value('second')}`
 }
 
 /** Format a Date object to YYYY-MM-DD */

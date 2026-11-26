@@ -90,6 +90,10 @@ const BILLING_SECTIONS = [
           DisplayInCurrencyEnabled: settings.DisplayInCurrencyEnabled,
           DisplayTokenStatEnabled: settings.DisplayTokenStatEnabled,
           general_setting: {
+            base_currency:
+              settings['general_setting.base_currency'] === 'CNY'
+                ? 'CNY'
+                : 'USD',
             quota_display_type: parseCurrencyDisplayType(
               settings['general_setting.quota_display_type']
             ),
@@ -99,6 +103,7 @@ const BILLING_SECTIONS = [
               settings['general_setting.custom_currency_exchange_rate'] ?? 1,
           },
         }}
+        baseCurrencyLocked={settings.BaseCurrencyLocked}
       />
     ),
   },

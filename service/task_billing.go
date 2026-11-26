@@ -121,6 +121,38 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 	if taskIsSubscription(task) {
 		return model.PostConsumeUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
 	}
+	if task.PrivateData.BillingSource == BillingSourceCredit || task.PrivateData.EnterpriseId > 0 {
+		reason := model.EnterpriseAdjustReasonTaskDelta
+		action := "settle"
+		if delta < 0 {
+			reason = model.EnterpriseAdjustReasonTaskRefund
+			action = "refund"
+		}
+		// delta 进入业务键：同一任务的不同差额是不同事件，重放同一差额才幂等。
+		businessKey := fmt.Sprintf("task:%s:%s:%d", task.TaskID, action, delta)
+		enterpriseId := task.PrivateData.EnterpriseId
+		timeZone := ""
+		if runtime, err := ResolvePostpaidEnterprise(task.UserId); err != nil {
+			common.SysError(common.LogText("failed to resolve enterprise runtime for task %s: %s", task.TaskID, err.Error()))
+		} else if runtime != nil {
+			enterpriseId = runtime.EnterpriseId
+			timeZone = runtime.TimeZone
+		}
+		if enterpriseId <= 0 {
+			return model.ErrEnterpriseSuspended
+		}
+		adjustment := &model.EnterpriseCreditAdjustment{
+			BusinessKey:  businessKey,
+			EnterpriseId: enterpriseId,
+			BucketNo:     model.BucketNoForRequest(businessKey),
+			Day:          model.EnterpriseDay(common.GetTimestamp(), timeZone),
+			ModelName:    taskModelName(task),
+			Amount:       int64(delta),
+			Reason:       reason,
+		}
+		_, err := model.AdjustEnterpriseCredit(adjustment, true)
+		return err
+	}
 	if delta > 0 {
 		return model.DecreaseUserQuota(task.UserId, delta, false)
 	}
@@ -417,6 +449,10 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 		finalGroupRatio = userGroupRatio
 	} else {
 		finalGroupRatio = groupRatio
+	}
+	// 企业折扣必须与计价入口同一口径，否则后付任务重算会按原价扣费。
+	if adjusted, _, err := ApplyEnterpriseDiscount(task.UserId, finalGroupRatio); err == nil {
+		finalGroupRatio = adjusted
 	}
 
 	// 计算 OtherRatios 乘积（视频折扣、时长等）

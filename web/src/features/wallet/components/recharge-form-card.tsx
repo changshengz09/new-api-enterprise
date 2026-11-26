@@ -34,7 +34,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { formatNumber } from '@/lib/format'
+import { formatBaseAmount, formatBaseMoneyAmount } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 
 import {
@@ -71,7 +71,6 @@ interface RechargeFormCardProps {
   topupLink?: string
   loading?: boolean
   priceRatio?: number
-  usdExchangeRate?: number
   onOpenBilling?: () => void
   creemProducts?: CreemProduct[]
   enableCreemTopup?: boolean
@@ -101,7 +100,6 @@ export function RechargeFormCard({
   topupLink,
   loading,
   priceRatio = 1,
-  usdExchangeRate = 1,
   onOpenBilling,
   creemProducts,
   enableCreemTopup,
@@ -240,8 +238,7 @@ export function RechargeFormCard({
                       } = calculatePresetPricing(
                         preset.value,
                         priceRatio,
-                        discount,
-                        usdExchangeRate
+                        discount
                       )
                       return (
                         <Button
@@ -257,7 +254,11 @@ export function RechargeFormCard({
                         >
                           <div className='flex w-full items-center justify-between'>
                             <div className='text-base font-semibold sm:text-lg'>
-                              {formatNumber(displayValue)}
+                              {formatBaseAmount(displayValue, {
+                                digitsLarge: 0,
+                                digitsSmall: 2,
+                                abbreviate: false,
+                              })}
                             </div>
                             {hasDiscount && (
                               <div className='text-xs font-medium text-green-600'>
@@ -271,8 +272,16 @@ export function RechargeFormCard({
                                 t={t}
                                 i18nKey='Pay {{amount}} <savings>• Save {{saved}}</savings>'
                                 values={{
-                                  amount: formatCurrency(actualPrice),
-                                  saved: formatCurrency(savedAmount),
+                                  amount: formatBaseMoneyAmount(actualPrice, {
+                                    digitsLarge: 2,
+                                    digitsSmall: 4,
+                                    abbreviate: false,
+                                  }),
+                                  saved: formatBaseMoneyAmount(savedAmount, {
+                                    digitsLarge: 2,
+                                    digitsSmall: 4,
+                                    abbreviate: false,
+                                  }),
                                 }}
                                 components={{
                                   savings: <span className='text-green-600' />,
@@ -280,7 +289,11 @@ export function RechargeFormCard({
                               />
                             ) : (
                               t('Pay {{amount}}', {
-                                amount: formatCurrency(actualPrice),
+                                amount: formatBaseMoneyAmount(actualPrice, {
+                                  digitsLarge: 2,
+                                  digitsSmall: 4,
+                                  abbreviate: false,
+                                }),
                               })
                             )}
                           </div>

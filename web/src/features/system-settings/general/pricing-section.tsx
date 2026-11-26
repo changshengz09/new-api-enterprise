@@ -21,6 +21,7 @@ import type { Resolver } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
 
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Form,
   FormControl,
@@ -65,6 +66,7 @@ const createPricingSchema = (t: (key: string) => string) =>
       DisplayInCurrencyEnabled: z.boolean(),
       DisplayTokenStatEnabled: z.boolean(),
       general_setting: z.object({
+        base_currency: z.enum(['USD', 'CNY']),
         quota_display_type: z.enum(['USD', 'CNY', 'TOKENS', 'CUSTOM']),
         custom_currency_symbol: z.string().max(8).optional(),
         custom_currency_exchange_rate: z.coerce
@@ -99,9 +101,13 @@ type PricingFormValues = z.infer<ReturnType<typeof createPricingSchema>>
 
 type PricingSectionProps = {
   defaultValues: PricingFormValues
+  baseCurrencyLocked?: boolean
 }
 
-export function PricingSection({ defaultValues }: PricingSectionProps) {
+export function PricingSection({
+  defaultValues,
+  baseCurrencyLocked = false,
+}: PricingSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
 
@@ -136,13 +142,18 @@ export function PricingSection({ defaultValues }: PricingSectionProps) {
       },
     })
 
+  const baseCurrency =
+    form.watch('general_setting.base_currency') === 'CNY' ? 'CNY' : 'USD'
   const displayType = form.watch('general_setting.quota_display_type') ?? 'USD'
+  const effectiveDisplayType = baseCurrency === 'CNY' ? 'CNY' : displayType
   const displayInCurrencyEnabled = form.watch('DisplayInCurrencyEnabled')
   const showTokensOnlyOption = displayType === 'TOKENS'
   const showQuotaPerUnit =
+    baseCurrency === 'CNY' ||
     displayType === 'TOKENS' ||
     defaultValues.QuotaPerUnit !== DEFAULT_CURRENCY_CONFIG.quotaPerUnit
-  const showDisplayInCurrencyOption = displayInCurrencyEnabled === false
+  const showDisplayInCurrencyOption =
+    baseCurrency === 'USD' && displayInCurrencyEnabled === false
 
   return (
     <>
@@ -158,6 +169,68 @@ export function PricingSection({ defaultValues }: PricingSectionProps) {
               isResetDisabled={!isDirty}
             />
             <FormDirtyIndicator isDirty={isDirty} />
+
+            <FormField
+              control={form.control}
+              name='general_setting.base_currency'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Base Currency')}</FormLabel>
+                  <Select
+                    items={[
+                      { value: 'USD', label: t('US Dollar') },
+                      { value: 'CNY', label: t('Chinese Yuan') },
+                    ]}
+                    value={field.value}
+                    onValueChange={(value) => {
+                      field.onChange(value)
+                      if (value === 'CNY') {
+                        form.setValue(
+                          'general_setting.quota_display_type',
+                          'CNY',
+                          { shouldDirty: true, shouldValidate: true }
+                        )
+                      }
+                    }}
+                    disabled={baseCurrencyLocked}
+                  >
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue placeholder={t('Select base currency')} />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent alignItemWithTrigger={false}>
+                      <SelectGroup>
+                        <SelectItem value='USD'>{t('US Dollar')}</SelectItem>
+                        <SelectItem value='CNY'>{t('Chinese Yuan')}</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <FormDescription>
+                    {baseCurrencyLocked
+                      ? t(
+                          'The base currency cannot be changed once business data exists'
+                        )
+                      : t(
+                          'Determines the currency of quotas, balances, orders and bills'
+                        )}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {baseCurrency === 'CNY' && (
+              <Alert>
+                <AlertTitle>{t('CNY base currency')}</AlertTitle>
+                <AlertDescription>
+                  {t(
+                    'Quotas, balances, logs, orders and bills are denominated in CNY. Model prices are maintained in USD and converted at the exchange rate above. Stripe, Creem and Waffo Pancake settle in USD and are unavailable; set the Waffo currency to CNY.'
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
+
             {showQuotaPerUnit && (
               <FormField
                 control={form.control}
@@ -177,7 +250,9 @@ export function PricingSection({ defaultValues }: PricingSectionProps) {
                       />
                     </FormControl>
                     <FormDescription>
-                      {t('Number of tokens per unit quota')}
+                      {t(
+                        'Number of quota units that equal one base-currency unit'
+                      )}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -192,14 +267,19 @@ export function PricingSection({ defaultValues }: PricingSectionProps) {
                 <FormItem>
                   <FormLabel>{t('Display Mode')}</FormLabel>
                   <Select
-                    items={[
-                      { value: 'USD', label: t('USD') },
-                      { value: 'CNY', label: t('CNY') },
-                      { value: 'CUSTOM', label: t('Custom Currency') },
-                      { value: 'TOKENS', label: t('Tokens Only') },
-                    ]}
-                    value={field.value}
+                    items={
+                      baseCurrency === 'CNY'
+                        ? [{ value: 'CNY', label: t('CNY') }]
+                        : [
+                            { value: 'USD', label: t('USD') },
+                            { value: 'CNY', label: t('CNY') },
+                            { value: 'CUSTOM', label: t('Custom Currency') },
+                            { value: 'TOKENS', label: t('Tokens Only') },
+                          ]
+                    }
+                    value={effectiveDisplayType}
                     onValueChange={field.onChange}
+                    disabled={baseCurrency === 'CNY'}
                   >
                     <FormControl>
                       <SelectTrigger>
@@ -208,21 +288,29 @@ export function PricingSection({ defaultValues }: PricingSectionProps) {
                     </FormControl>
                     <SelectContent alignItemWithTrigger={false}>
                       <SelectGroup>
-                        <SelectItem value='USD'>{t('USD')}</SelectItem>
+                        {baseCurrency === 'USD' && (
+                          <SelectItem value='USD'>{t('USD')}</SelectItem>
+                        )}
                         <SelectItem value='CNY'>{t('CNY')}</SelectItem>
-                        <SelectItem value='CUSTOM'>
-                          {t('Custom Currency')}
-                        </SelectItem>
-                        {showTokensOnlyOption && (
-                          <SelectItem value='TOKENS'>
-                            {t('Tokens Only')}
-                          </SelectItem>
+                        {baseCurrency === 'USD' && (
+                          <>
+                            <SelectItem value='CUSTOM'>
+                              {t('Custom Currency')}
+                            </SelectItem>
+                            {showTokensOnlyOption && (
+                              <SelectItem value='TOKENS'>
+                                {t('Tokens Only')}
+                              </SelectItem>
+                            )}
+                          </>
                         )}
                       </SelectGroup>
                     </SelectContent>
                   </Select>
                   <FormDescription>
-                    {t('Choose how quota values are shown to users')}
+                    {baseCurrency === 'CNY'
+                      ? t('A CNY deployment can only display amounts in CNY')
+                      : t('Choose how quota values are shown to users')}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -238,9 +326,7 @@ export function PricingSection({ defaultValues }: PricingSectionProps) {
                     <FormLabel>
                       {displayType === 'CNY'
                         ? t('CNY per USD')
-                        : displayType === 'USD'
-                          ? t('USD Exchange Rate')
-                          : t('USD Exchange Rate')}
+                        : t('USD Exchange Rate')}
                     </FormLabel>
                     <FormControl>
                       <Input
@@ -250,9 +336,13 @@ export function PricingSection({ defaultValues }: PricingSectionProps) {
                       />
                     </FormControl>
                     <FormDescription>
-                      {t(
-                        'Real exchange rate between USD and your payment gateway currency'
-                      )}
+                      {baseCurrency === 'CNY'
+                        ? t(
+                            'Used to convert the USD model price book into CNY quotas and displays'
+                          )
+                        : t(
+                            'Real exchange rate between USD and your payment gateway currency'
+                          )}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

@@ -98,8 +98,10 @@ export function SubscriptionsMutateDrawer({
   const { t } = useTranslation()
   const isEdit = !!currentRow?.plan?.id
   const { triggerRefresh } = useSubscriptions()
-  const { meta: currencyMeta } = getCurrencyDisplay()
+  const { config, meta: currencyMeta } = getCurrencyDisplay()
   const tokensOnly = currencyMeta.kind === 'tokens'
+  const baseCurrency = config.baseCurrency
+  const pancakeAvailable = baseCurrency === 'USD'
   const currencyLabel = getCurrencyLabel()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [groupOptions, setGroupOptions] = useState<string[]>([])
@@ -337,7 +339,11 @@ export function SubscriptionsMutateDrawer({
                   name='price_amount'
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>{t('Plan Price')}</FormLabel>
+                      <FormLabel>
+                        {t('Plan Price ({{currency}})', {
+                          currency: currencyLabel,
+                        })}
+                      </FormLabel>
                       <FormControl>
                         <Input
                           {...field}
@@ -353,7 +359,7 @@ export function SubscriptionsMutateDrawer({
                       </FormControl>
                       <FormDescription>
                         {t(
-                          'Amount the user pays to purchase this plan; the actual currency depends on the payment gateway.'
+                          'Amount in the base currency the user pays to purchase this plan; each gateway converts it to its settlement currency.'
                         )}
                       </FormDescription>
                       <FormMessage />
@@ -804,7 +810,9 @@ export function SubscriptionsMutateDrawer({
                           variant='outline'
                           onClick={handleCreatePancakeProduct}
                           disabled={
-                            creatingPancakeProduct || !pancakeCreateReady
+                            creatingPancakeProduct ||
+                            !pancakeCreateReady ||
+                            !pancakeAvailable
                           }
                           className='shrink-0'
                         >
@@ -814,9 +822,13 @@ export function SubscriptionsMutateDrawer({
                         </Button>
                       </div>
                       <FormDescription>
-                        {t(
-                          'Creates a Pancake product in the saved store using this plan’s title and price. Requires Waffo Pancake to be fully configured in Payment settings first.'
-                        )}
+                        {pancakeAvailable
+                          ? t(
+                              'Creates a Pancake product in the saved store using this plan’s title and price. Requires Waffo Pancake to be fully configured in Payment settings first.'
+                            )
+                          : t(
+                              'Waffo Pancake is unavailable on a CNY deployment; its products are fixed in USD.'
+                            )}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>

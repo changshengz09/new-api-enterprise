@@ -518,6 +518,22 @@ func GetUserById(id int, selectAll bool) (*User, error) {
 	return &user, err
 }
 
+// GetUsersByIds 批量读取用户公开信息，供列表类接口补齐展示字段，避免 N+1 查询。
+func GetUsersByIds(ids []int) (map[int]*User, error) {
+	users := make(map[int]*User, len(ids))
+	if len(ids) == 0 {
+		return users, nil
+	}
+	var list []*User
+	if err := DB.Omit("password", "access_token").Where("id IN ?", ids).Find(&list).Error; err != nil {
+		return nil, err
+	}
+	for _, user := range list {
+		users[user.Id] = user
+	}
+	return users, nil
+}
+
 // GetSelfUserById reads dashboard profile data and password existence in one
 // query. The password hash and management access token are never selected.
 func GetSelfUserById(id int) (*User, error) {

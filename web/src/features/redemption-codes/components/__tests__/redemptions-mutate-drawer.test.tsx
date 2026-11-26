@@ -117,6 +117,7 @@ async function renderDrawer(
 ): Promise<void> {
   useSystemConfigStore.getState().setConfig({
     currency: {
+      baseCurrency: 'USD',
       displayInCurrency: true,
       quotaDisplayType: currency.quotaDisplayType,
       quotaPerUnit: 500000,

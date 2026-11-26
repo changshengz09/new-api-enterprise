@@ -934,4 +934,15 @@ export const STATIC_I18N_KEYS = [
   'Channel priorities changed. Refresh and try again.',
   'Invalid channel priority move',
   'Channel priority is outside the sortable range',
+  // Enterprise stat card labels, hints and usage filter ranges.
+  'Bound postpaid accounts',
+  'Total credit',
+  'Sum of credit limits',
+  'Current usage',
+  'Unbilled credit occupancy',
+  'Issued but not collected',
+  'All usage',
+  'Below 80%',
+  '80% - 100%',
+  'Over 100%',
 ] as const

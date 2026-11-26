@@ -23,6 +23,10 @@ type WaffoPancakePayRequest struct {
 }
 
 func RequestWaffoPancakeAmount(c *gin.Context) {
+	if err := usdBaseCurrencyError("Waffo Pancake"); err != nil {
+		paymentError(c, err)
+		return
+	}
 	var req WaffoPancakePayRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		paymentError(c, common.NewMessage("Invalid parameters"))
@@ -250,6 +254,10 @@ type createWaffoPancakeSubscriptionProductRequest struct {
 // + StoreID. Reads from the form, not the plan row, so newly-typed unsaved
 // plans can mint a product too.
 func CreateWaffoPancakeSubscriptionProduct(c *gin.Context) {
+	if err := usdBaseCurrencyError("Waffo Pancake"); err != nil {
+		paymentError(c, err)
+		return
+	}
 	var req createWaffoPancakeSubscriptionProductRequest
 	if c.Request.ContentLength > 0 {
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -340,8 +348,15 @@ func getWaffoPancakeBuyerIdentity(user *model.User) string {
 }
 
 func RequestWaffoPancakePay(c *gin.Context) {
+	if rejectPostpaidPrepaidPurchase(c) {
+		return
+	}
 	if !isWaffoPancakeTopUpEnabled() {
 		paymentError(c, common.NewMessage("Waffo Pancake configuration is incomplete"))
+		return
+	}
+	if err := usdBaseCurrencyError("Waffo Pancake"); err != nil {
+		paymentError(c, err)
 		return
 	}
 

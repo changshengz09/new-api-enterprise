@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"maps"
 	"strconv"
 	"strings"
@@ -193,6 +194,97 @@ func InitOptionMap() {
 	if err := LoadOptionsFromDatabase(); err != nil {
 		common.SysError(common.LogText("failed to load options from database: %s", err.Error()))
 	}
+	normalizeQuotaDisplayTypeForBaseCurrency(common.IsMasterNode)
+	if common.IsMasterNode {
+		if err := migrateLegacyPriceToBaseCurrency(); err != nil {
+			common.SysError(common.LogText("failed to migrate legacy price to the base currency: %s", err.Error()))
+		}
+	}
+}
+
+// normalizeQuotaDisplayTypeForBaseCurrency keeps the money display option
+// compatible with the base currency after options are loaded. A hand-edited
+// database must not leave a CNY deployment displaying USD.
+func normalizeQuotaDisplayTypeForBaseCurrency(persist bool) {
+	baseCurrency := operation_setting.GetBaseCurrency()
+	if operation_setting.IsQuotaDisplayTypeAllowed(operation_setting.GetQuotaDisplayType(), baseCurrency) {
+		return
+	}
+	if cfg := config.GlobalConfig.Get("general_setting"); cfg != nil {
+		_ = config.UpdateConfigFromMap(cfg, map[string]string{"quota_display_type": baseCurrency})
+	}
+	common.OptionMapRWMutex.Lock()
+	common.OptionMap["general_setting.quota_display_type"] = baseCurrency
+	common.OptionMapRWMutex.Unlock()
+	if persist && DB != nil && DB.Migrator().HasTable(&Option{}) {
+		if err := UpdateOption("general_setting.quota_display_type", baseCurrency); err != nil {
+			common.SysError(common.LogText("failed to persist the normalized display mode: %s", err.Error()))
+		}
+	}
+}
+
+// legacyPriceMigrationKey marks the one-time conversion of the persisted Price
+// option. Price used to mean "local currency (CNY) per 1 USD of credit"; it now
+// means "base currency per 1 base-currency unit of credit".
+const legacyPriceMigrationKey = "base_currency_price_migrated"
+
+// migrateLegacyPriceToBaseCurrency divides a persisted pre-base-currency Price
+// by the USD exchange rate so upgrading a USD deployment keeps charging the same
+// amount. Fresh deployments have no persisted Price row and start at 1.
+func migrateLegacyPriceToBaseCurrency() error {
+	if DB == nil || !DB.Migrator().HasTable(&Option{}) {
+		return nil
+	}
+	common.OptionMapRWMutex.RLock()
+	migrated := common.OptionMap[legacyPriceMigrationKey] == "true"
+	common.OptionMapRWMutex.RUnlock()
+	if migrated {
+		return nil
+	}
+
+	var existing Option
+	err := DB.Where(&Option{Key: legacyPriceMigrationKey}).First(&existing).Error
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+
+	// A deployment that already saved a base currency has opted into the new
+	// Price semantics, so leave its value alone.
+	err = DB.Where(&Option{Key: "general_setting.base_currency"}).First(&existing).Error
+	if err == nil {
+		return UpdateOption(legacyPriceMigrationKey, "true")
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+
+	var priceOption Option
+	err = DB.Where(&Option{Key: "Price"}).First(&priceOption).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return UpdateOption(legacyPriceMigrationKey, "true")
+	}
+	if err != nil {
+		return err
+	}
+	oldPrice, err := strconv.ParseFloat(strings.TrimSpace(priceOption.Value), 64)
+	if err != nil || oldPrice <= 0 {
+		return UpdateOption(legacyPriceMigrationKey, "true")
+	}
+	// The old Price was always "local currency (CNY) per 1 USD", even on a USD
+	// deployment, so the conversion uses USDExchangeRate directly rather than
+	// the deployment's USD->base rate.
+	rate := operation_setting.USDExchangeRate
+	if rate <= 0 {
+		common.SysLog(common.LogText("skip legacy price migration: USD exchange rate is not configured"))
+		return nil
+	}
+	return UpdateOptionsBulk(map[string]string{
+		"Price":                 strconv.FormatFloat(oldPrice/rate, 'f', -1, 64),
+		legacyPriceMigrationKey: "true",
+	})
 }
 
 // LoadOptionsFromDatabase applies every stored option. A failed read keeps
@@ -448,10 +540,10 @@ func updateOptionMap(key string, value string) (err error) {
 			common.LogConsumeEnabled = boolValue
 		case "DisplayInCurrencyEnabled":
 			// 兼容旧字段：同步到新配置 general_setting.quota_display_type（运行时生效）
-			// true -> USD, false -> TOKENS
-			newVal := "USD"
-			if !boolValue {
-				newVal = "TOKENS"
+			// true -> 当前基准币；false -> USD 基准下 Tokens Only，CNY 基准下仍为 CNY。
+			newVal := operation_setting.GetBaseCurrency()
+			if !boolValue && operation_setting.GetBaseCurrency() == operation_setting.BaseCurrencyUSD {
+				newVal = operation_setting.QuotaDisplayTypeTokens
 			}
 			if cfg := config.GlobalConfig.Get("general_setting"); cfg != nil {
 				_ = config.UpdateConfigFromMap(cfg, map[string]string{"quota_display_type": newVal})

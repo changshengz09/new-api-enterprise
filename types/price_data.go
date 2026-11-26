@@ -34,11 +34,24 @@ type PriceData struct {
 	ImageRatio            float64
 	AudioRatio            float64
 	AudioCompletionRatio  float64
-	otherRatios           map[string]float64
-	UsePrice              bool
-	Quota                 int // 按次计费的最终额度（MJ / Task）
-	QuotaToPreConsume     int // 按量计费的预消耗额度
-	GroupRatioInfo        GroupRatioInfo
+	// UsdToBaseRate freezes the USD-to-base-currency rate at request start so
+	// pre-consume and settlement cannot disagree when an administrator edits
+	// the exchange rate mid-request. Zero means 1 (legacy snapshots).
+	UsdToBaseRate     float64
+	otherRatios       map[string]float64
+	UsePrice          bool
+	Quota             int // 按次计费的最终额度（MJ / Task）
+	QuotaToPreConsume int // 按量计费的预消耗额度
+	GroupRatioInfo    GroupRatioInfo
+}
+
+// GetUsdToBaseRate returns the frozen USD-to-base-currency rate, falling back
+// to 1 for price data created before the field existed.
+func (p *PriceData) GetUsdToBaseRate() float64 {
+	if p != nil && p.UsdToBaseRate > 0 {
+		return p.UsdToBaseRate
+	}
+	return 1
 }
 
 func (p *PriceData) AddOtherRatio(key string, ratio float64) {

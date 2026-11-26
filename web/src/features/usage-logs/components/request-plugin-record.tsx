@@ -51,7 +51,7 @@ const CHANGE_OP_LABELS: Record<string, string> = {
   remove: 'Delete',
   move: 'Move',
   copy: 'Copy',
-  test: 'Check',
+  test: 'Test',
 }
 
 const VALUE_TYPE_LABELS: Record<string, string> = {

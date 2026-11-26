@@ -143,6 +143,34 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/subscription/admin/user_subscriptions/:id/invalidate": accessTokenScopeRule("billing:write"),
 	"DELETE /api/subscription/admin/user_subscriptions/:id":          accessTokenScopeRule("billing:write"),
 
+	// router/api-router.go: /api/enterprises, /api/enterprise-bills
+	"GET /api/enterprises":                    accessTokenScopeRule("billing:read"),
+	"GET /api/enterprises/owner-candidates":   accessTokenScopeRule("billing:read"),
+	"GET /api/enterprises/options":            accessTokenScopeRule("billing:read"),
+	"POST /api/enterprises":                   accessTokenScopeRule("billing:write"),
+	"GET /api/enterprises/:id":                accessTokenScopeRule("billing:read"),
+	"PUT /api/enterprises/:id":                accessTokenScopeRule("billing:write"),
+	"POST /api/enterprises/:id/credit":        accessTokenScopeRule("billing:write"),
+	"POST /api/enterprises/:id/mode":          accessTokenScopeRule("billing:write"),
+	"POST /api/enterprises/:id/status":        accessTokenScopeRule("billing:write"),
+	"GET /api/enterprises/:id/usage":          accessTokenScopeRule("billing:read"),
+	"GET /api/enterprises/:id/reconcile":      accessTokenScopeRule("billing:read"),
+	"POST /api/enterprises/:id/repair":        accessTokenScopeRule("billing:write"),
+	"GET /api/enterprise-bills":               accessTokenScopeRule("billing:read"),
+	"POST /api/enterprise-bills":              accessTokenScopeRule("billing:write"),
+	"GET /api/enterprise-bills/:id":           accessTokenScopeRule("billing:read"),
+	"POST /api/enterprise-bills/:id/issue":    accessTokenScopeRule("billing:write"),
+	"POST /api/enterprise-bills/:id/void":     accessTokenScopeRule("billing:write"),
+	"POST /api/enterprise-bills/:id/payments": accessTokenScopeRule("billing:write"),
+	"GET /api/enterprise-bills/:id/export":    accessTokenScopeRule("billing:read"),
+
+	// router/api-router.go: /api/enterprise (self)
+	"GET /api/enterprise/self":             accessTokenScopeRule("wallet:read"),
+	"GET /api/enterprise/usage":            accessTokenScopeRule("wallet:read"),
+	"GET /api/enterprise/bills":            accessTokenScopeRule("wallet:read"),
+	"GET /api/enterprise/bills/:id":        accessTokenScopeRule("wallet:read"),
+	"GET /api/enterprise/bills/:id/export": accessTokenScopeRule("wallet:read"),
+
 	// router/api-router.go: /api/option
 	"GET /api/option/":                                           accessTokenScopeRule("option:read"),
 	"GET /api/option/request_policy":                             accessTokenScopeRule("option:read"),

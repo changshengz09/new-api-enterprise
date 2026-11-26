@@ -23,6 +23,36 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
 	service.RegisterSystemTaskHandler(systemTaskCleanupHandler{})
+	service.RegisterSystemTaskHandler(enterpriseBillingHandler{})
+}
+
+// enterpriseBillingHandler 每小时标记逾期账单并巡检残留 hold。
+// 逾期只标记与通知，不自动停服；巡检窗口默认 24 小时（流式请求可能很久）。
+type enterpriseBillingHandler struct{}
+
+func (enterpriseBillingHandler) Type() string { return model.SystemTaskTypeEnterpriseBill }
+
+func (enterpriseBillingHandler) Enabled() bool { return true }
+
+func (enterpriseBillingHandler) Interval() time.Duration { return time.Hour }
+
+func (enterpriseBillingHandler) NewPayload() any { return nil }
+
+func (enterpriseBillingHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	overdue, overdueErr := service.MarkEnterpriseStatementsOverdue()
+	repaired, holdErr := service.PatrolEnterpriseHolds(24 * time.Hour)
+	err := overdueErr
+	if err == nil {
+		err = holdErr
+	}
+	status := model.SystemTaskStatusSucceeded
+	if err != nil {
+		status = model.SystemTaskStatusFailed
+	}
+	finishSystemTaskHandler(task, runnerID, status, map[string]int64{
+		"overdue_statements": overdue,
+		"repaired_holds":     int64(repaired),
+	}, err)
 }
 
 // systemTaskCleanupHandler deletes, once a day, the finished system tasks
